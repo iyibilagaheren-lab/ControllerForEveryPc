@@ -1,0 +1,28 @@
+{
+  "profiles": [
+    {
+      "name": "Varsayilan",
+      "deadzone": 12000,
+      "buttons": {
+        "A": "z",
+        "B": "x",
+        "X": "a",
+        "Y": "s",
+        "LB": "q",
+        "RB": "e",
+        "Start": "enter",
+        "Back": "escape",
+        "DPadUp": "up",
+        "DPadDown": "down",
+        "DPadLeft": "left",
+        "DPadRight": "right"
+      },
+      "leftStick": {
+        "up": "w",
+        "down": "s",
+        "left": "a",
+        "right": "d"
+      }
+    }
+  ]
+}
