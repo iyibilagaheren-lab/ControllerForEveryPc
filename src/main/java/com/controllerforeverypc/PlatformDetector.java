@@ -3,6 +3,7 @@ package com.controllerforeverypc;
 import java.util.Map;
 import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 public class PlatformDetector {
@@ -28,7 +29,7 @@ public class PlatformDetector {
                 .map(java.util.Optional::get)
                 .map(command -> command.replace('\\', '/'))
                 .map(command -> command.substring(command.lastIndexOf('/') + 1))
-                .map(String::toLowerCase)
+                .map(name -> name.toLowerCase(Locale.ROOT))
                 .collect(Collectors.toSet());
     }
 

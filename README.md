@@ -19,13 +19,13 @@ Uygulamayı çalıştırdıktan sonra ekran görüntüsünü bu bölüme ekleyeb
 
 ## Hızlı başlangıç
 
-### Hazır EXE
+### Hazır Windows paketi
 
-GitHub deposundaki **Releases** bölümünden `JOYController.jar` dosyasını indirin ve çalıştırın.
+GitHub deposundaki **Releases** bölümünden `JOYController-windows.zip` dosyasını indirin ve çıkartın. Java kurmadan çalıştırmak için çıkartılan klasördeki `JOYController\JOYController.exe` dosyasını açın.
 
 ### Java kaynak koddan çalıştırma
 
-Java 21 ve Maven gerekir.
+Java 21 ve Maven gerekir. Kontrolcü algılama ve klavye girdisi Windows'a özeldir.
 
 ```powershell
 git clone <depo-adresi>
@@ -49,27 +49,21 @@ Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan e�
 | D-pad | Ok tuşları |
 | Start / Back | Enter / Escape |
 
-## Java derleme
+## Windows uygulama paketi oluşturma
 
 ```powershell
-mvn clean package
+.\build-windows.ps1
 ```
 
-Çalıştırılabilir JAR `target/JOYController.jar` dosyasına oluşturulur:
-
-```powershell
-java -jar target/JOYController.jar
-```
-
-JavaFX Maven eklentisiyle geliştirme çalıştırması da kullanılabilir. Windows XInput ve tuş gönderme desteği yalnızca Windows'ta etkindir.
+JavaFX ve Java runtime içeren Windows uygulaması `target/JOYController` altında, dağıtım ZIP'i `target/JOYController-windows.zip` konumunda oluşturulur. Uygulamayı kaynak koddan çalıştırmak için `mvn javafx:run` kullanın.
 
 ## GitHub Release yayınlama
 
-`v1.0.0` gibi bir sürüm etiketi gönderildiğinde GitHub Actions testleri çalıştırır, Java JAR dosyasını derler ve GitHub Release'e ekler:
+`v1.0.1` gibi bir sürüm etiketi gönderildiğinde GitHub Actions testleri çalıştırır, Windows uygulama paketini oluşturur ve GitHub Release'e ekler:
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 İş akışı `.github/workflows/release.yml` içindedir.

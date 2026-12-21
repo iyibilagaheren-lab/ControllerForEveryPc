@@ -4,6 +4,7 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.Scene;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -19,23 +20,43 @@ import javafx.animation.Timeline;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public class JoyControllerApp extends Application {
     private final XInputController controller = new XInputController();
     private final Set<String> pressedKeys = new HashSet<>();
-    private final List<Profile> profiles = ProfileStore.load();
-    private Profile activeProfile = profiles.getFirst();
+    private List<Profile> profiles;
+    private Profile activeProfile;
     private Label controllerStatus;
+    private Label overviewControllerStatus;
     private Label steamStatus;
     private Label epicStatus;
     private Label emulatorStatus;
+    private VBox mappingRows;
     private Timeline controllerTimer;
-    private Timeline platformTimer;
+    private ScheduledExecutorService platformScanner;
+    private boolean keyboardErrorShown;
 
     @Override
     public void start(Stage stage) {
+        try {
+            profiles = ProfileStore.load();
+            activeProfile = profiles.getFirst();
+        } catch (IllegalStateException exception) {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("JOY Controller");
+            alert.setHeaderText("Profiller yüklenemedi");
+            alert.setContentText(exception.getMessage());
+            alert.showAndWait();
+            Platform.exit();
+            return;
+        }
+
         stage.setTitle("JOY | Oyun Kolu Merkezi");
         stage.setMinWidth(900);
         stage.setMinHeight(620);
@@ -92,9 +113,9 @@ public class JoyControllerApp extends Application {
 
         HBox statusRow = new HBox();
         statusRow.setAlignment(Pos.CENTER_LEFT);
-        Label status = new Label("●  Oyun kolu aranıyor");
-        status.setStyle("-fx-background-color: #172137; -fx-text-fill: #c1cadb; -fx-padding: 10 14; -fx-font-size: 9px;");
-        statusRow.getChildren().add(status);
+        overviewControllerStatus = new Label();
+        statusRow.getChildren().add(overviewControllerStatus);
+        updateControllerStatus("Kol bekleniyor", false);
 
         Label platformsTitle = new Label("PLATFORM DURUMU");
         platformsTitle.setStyle("-fx-text-fill: #8995ad; -fx-font-size: 9px; -fx-font-weight: bold;");
@@ -115,21 +136,26 @@ public class JoyControllerApp extends Application {
         ComboBox<String> profileSelector = new ComboBox<>();
         profileSelector.getItems().addAll(profiles.stream().map(profile -> profile.name).toList());
         profileSelector.setValue(activeProfile.name);
-        profileSelector.setOnAction(event -> {
-            activeProfile = profiles.stream()
-                    .filter(profile -> profile.name.equals(profileSelector.getValue()))
-                    .findFirst()
-                    .orElse(activeProfile);
-        });
         profileSelector.setStyle("-fx-background-color: #26324c; -fx-text-fill: #f2f5fb;");
         profileCard.getChildren().add(profileSelector);
-        profileCard.getChildren().addAll(
-                mappingRow("SOL ÇUBUK", "W  A  S  D"),
-                mappingRow("A / B / X / Y", "Z / X / A / S"),
-                mappingRow("LB / RB", "Q / E"),
-                mappingRow("D-PAD", "Ok tuşları"),
-                mappingRow("START / BACK", "Enter / Escape")
-        );
+        mappingRows = new VBox(5);
+        profileCard.getChildren().add(mappingRows);
+        updateProfileMappings();
+        profileSelector.setOnAction(event -> {
+            Profile selected = profiles.stream()
+                    .filter(profile -> profile.name.equals(profileSelector.getValue()))
+                    .findFirst()
+                    .orElse(null);
+            if (selected != null && selected != activeProfile) {
+                activeProfile = selected;
+                updateProfileMappings();
+                try {
+                    updatePressedKeys(Set.of());
+                } catch (IllegalStateException exception) {
+                    showKeyboardError(exception);
+                }
+            }
+        });
 
         content.getChildren().addAll(eyebrow, heading, description, statusRow, platformsTitle, cards, profileCard);
         return content;
@@ -181,81 +207,131 @@ public class JoyControllerApp extends Application {
         return row;
     }
 
+    private void updateProfileMappings() {
+        mappingRows.getChildren().setAll(
+                mappingRow("SOL ÇUBUK", mappedKeys(activeProfile.leftStick, "up", "left", "down", "right")),
+                mappingRow("A / B / X / Y", mappedKeys(activeProfile.buttons, "A", "B", "X", "Y")),
+                mappingRow("LB / RB", mappedKeys(activeProfile.buttons, "LB", "RB")),
+                mappingRow("D-PAD", mappedKeys(activeProfile.buttons, "DPadUp", "DPadDown", "DPadLeft", "DPadRight")),
+                mappingRow("START / BACK", mappedKeys(activeProfile.buttons, "Start", "Back"))
+        );
+    }
+
+    private String mappedKeys(Map<String, String> mappings, String... names) {
+        return java.util.Arrays.stream(names)
+                .map(name -> mappings.getOrDefault(name, "—"))
+                .map(key -> key.toUpperCase(Locale.ROOT))
+                .collect(java.util.stream.Collectors.joining("  /  "));
+    }
+
     private void startTimers() {
         controllerTimer = new Timeline(new KeyFrame(Duration.millis(20), event -> pollController()));
         controllerTimer.setCycleCount(Timeline.INDEFINITE);
         controllerTimer.play();
 
-        platformTimer = new Timeline(new KeyFrame(Duration.seconds(2), event -> pollPlatforms()));
-        platformTimer.setCycleCount(Timeline.INDEFINITE);
-        platformTimer.play();
+        platformScanner = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "joy-platform-scanner");
+            thread.setDaemon(true);
+            return thread;
+        });
+        platformScanner.scheduleWithFixedDelay(this::pollPlatforms, 0, 2, TimeUnit.SECONDS);
     }
 
     private void stopTimers() {
-        for (String key : new HashSet<>(pressedKeys)) {
-            setKeyState(key, false);
-        }
         if (controllerTimer != null) controllerTimer.stop();
-        if (platformTimer != null) platformTimer.stop();
+        if (platformScanner != null) platformScanner.shutdownNow();
+        try {
+            updatePressedKeys(Set.of());
+        } catch (IllegalStateException exception) {
+            showKeyboardError(exception);
+        }
     }
 
     private void pollController() {
         XInputController.State state = controller.read();
         if (state == null) {
-            Platform.runLater(() -> {
-                controllerStatus.setText("Kol bekleniyor");
-                controllerStatus.setStyle("-fx-text-fill: #c1cadb; -fx-font-size: 9px;");
-            });
+            String error = controller.unavailableReason();
+            updateControllerStatus(error == null ? "Kol bekleniyor" : error, error != null);
+            try {
+                updatePressedKeys(Set.of());
+            } catch (IllegalStateException exception) {
+                showKeyboardError(exception);
+            }
             return;
         }
 
-        Platform.runLater(() -> controllerStatus.setText("Kol bağlandı"));
         int buttons = Short.toUnsignedInt(state.gamepad.buttons);
-        applyButton(buttons, XInputController.A, "A");
-        applyButton(buttons, XInputController.B, "B");
-        applyButton(buttons, XInputController.X, "X");
-        applyButton(buttons, XInputController.Y, "Y");
-        applyButton(buttons, XInputController.LEFT_SHOULDER, "LB");
-        applyButton(buttons, XInputController.RIGHT_SHOULDER, "RB");
-        applyButton(buttons, XInputController.START, "Start");
-        applyButton(buttons, XInputController.BACK, "Back");
-        applyButton(buttons, XInputController.DPAD_UP, "DPadUp");
-        applyButton(buttons, XInputController.DPAD_DOWN, "DPadDown");
-        applyButton(buttons, XInputController.DPAD_LEFT, "DPadLeft");
-        applyButton(buttons, XInputController.DPAD_RIGHT, "DPadRight");
-
-        int deadzone = activeProfile.deadzone;
-        short x = state.gamepad.thumbLX;
-        short y = state.gamepad.thumbLY;
-        setKeyState(activeProfile.leftStick.get("left"), x < -deadzone);
-        setKeyState(activeProfile.leftStick.get("right"), x > deadzone);
-        setKeyState(activeProfile.leftStick.get("down"), y < -deadzone);
-        setKeyState(activeProfile.leftStick.get("up"), y > deadzone);
-    }
-
-    private void applyButton(int buttons, int flag, String name) {
-        setKeyState(activeProfile.buttons.get(name), (buttons & flag) != 0);
-    }
-
-    private void setKeyState(String key, boolean down) {
-        if (key == null) return;
-        String normalized = key.toLowerCase();
-        if (down && pressedKeys.add(normalized)) {
-            XInputController.setKeyDown(normalized, true);
-        } else if (!down && pressedKeys.remove(normalized)) {
-            XInputController.setKeyDown(normalized, false);
+        Set<String> desiredKeys = InputMapper.pressedKeys(
+                activeProfile, buttons, state.gamepad.thumbLX, state.gamepad.thumbLY);
+        try {
+            updatePressedKeys(desiredKeys);
+            updateControllerStatus("Kol bağlandı", false);
+        } catch (IllegalStateException exception) {
+            showKeyboardError(exception);
         }
     }
 
+    private void updatePressedKeys(Set<String> desiredKeys) {
+        Set<String> toRelease = new HashSet<>(pressedKeys);
+        toRelease.removeAll(desiredKeys);
+        for (String key : toRelease) {
+            controller.setKeyDown(key, false);
+            pressedKeys.remove(key);
+        }
+
+        Set<String> toPress = new HashSet<>(desiredKeys);
+        toPress.removeAll(pressedKeys);
+        for (String key : toPress) {
+            controller.setKeyDown(key, true);
+            pressedKeys.add(key);
+        }
+    }
+
+    private void updateControllerStatus(String text, boolean error) {
+        String color = error ? "#ff7878" : text.equals("Kol bağlandı") ? "#54d69a" : "#c1cadb";
+        controllerStatus.setText(text);
+        controllerStatus.setStyle("-fx-text-fill: " + color + "; -fx-font-size: 9px;");
+        overviewControllerStatus.setText("●  " + text);
+        overviewControllerStatus.setStyle("-fx-background-color: #172137; -fx-text-fill: " + color
+                + "; -fx-padding: 10 14; -fx-font-size: 9px;");
+    }
+
+    private void showKeyboardError(IllegalStateException exception) {
+        if (keyboardErrorShown) return;
+        keyboardErrorShown = true;
+        System.err.println(exception.getMessage());
+        updateControllerStatus("Klavye girdisi gönderilemedi", true);
+        if (controllerTimer != null) controllerTimer.stop();
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("JOY Controller");
+        alert.setHeaderText("Klavye girdisi gönderilemedi");
+        alert.setContentText(exception.getMessage());
+        alert.show();
+    }
+
     private void pollPlatforms() {
-        Set<String> names = PlatformDetector.processNames();
-        Map<String, Boolean> launchers = PlatformDetector.launcherStatus(names);
-        String emulator = PlatformDetector.runningEmulator(names);
-        Platform.runLater(() -> {
-            updateStatus(steamStatus, launchers.get("Steam"));
-            updateStatus(epicStatus, launchers.get("Epic Games"));
-            updateStatus(emulatorStatus, emulator != null);
-        });
+        try {
+            Set<String> names = PlatformDetector.processNames();
+            Map<String, Boolean> launchers = PlatformDetector.launcherStatus(names);
+            String emulator = PlatformDetector.runningEmulator(names);
+            Platform.runLater(() -> {
+                updateStatus(steamStatus, launchers.get("Steam"));
+                updateStatus(epicStatus, launchers.get("Epic Games"));
+                updateStatus(emulatorStatus, emulator != null);
+            });
+        } catch (SecurityException exception) {
+            System.err.println("Çalışan süreçler listelenemedi: " + exception.getMessage());
+            Platform.runLater(() -> {
+                setErrorStatus(steamStatus);
+                setErrorStatus(epicStatus);
+                setErrorStatus(emulatorStatus);
+            });
+        }
+    }
+
+    private void setErrorStatus(Label label) {
+        label.setText("●  ERİŞİM HATASI");
+        label.setStyle("-fx-text-fill: #ff7878; -fx-font-size: 8px; -fx-font-weight: bold;");
     }
 
     private void updateStatus(Label label, boolean active) {
@@ -265,7 +341,6 @@ public class JoyControllerApp extends Application {
     }
 
     public static void main(String[] args) {
-        ProfileStore.save(ProfileStore.load());
         launch(args);
     }
 }

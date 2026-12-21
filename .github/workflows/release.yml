@@ -22,11 +22,8 @@ jobs:
           java-version: "21"
           cache: maven
 
-      - name: Run tests
-        run: mvn test
-
       - name: Package Java application
-        run: mvn clean package
+        run: .\build-windows.ps1
 
       - name: Publish GitHub release
         env:
@@ -38,5 +35,5 @@ jobs:
             gh release create $tag --title "JOY Controller $tag" --generate-notes
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          gh release upload $tag "target/JOYController.jar" --clobber
+          gh release upload $tag "target/JOYController-windows.zip" --clobber
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

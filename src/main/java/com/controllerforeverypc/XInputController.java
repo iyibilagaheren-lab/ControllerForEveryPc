@@ -1,6 +1,5 @@
 package com.controllerforeverypc;
 
-import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.win32.StdCallLibrary;
@@ -22,7 +21,7 @@ public class XInputController {
     public static final int X = 0x4000;
     public static final int Y = 0x8000;
 
-    public interface XInput extends Library {
+    public interface XInput extends StdCallLibrary {
         int XInputGetState(int userIndex, State.ByReference state);
     }
 
@@ -56,38 +55,76 @@ public class XInputController {
     }
 
     private XInput library;
+    private boolean xinputLoadAttempted;
+    private String unavailableReason;
+    private KeyboardUser32 keyboard;
+    private boolean keyboardLoadAttempted;
+    private UnsatisfiedLinkError keyboardLoadFailure;
 
     public State read() {
-        if (library == null) {
+        if (!xinputLoadAttempted) {
+            xinputLoadAttempted = true;
             library = loadLibrary();
         }
         if (library == null) {
             return null;
         }
         State.ByReference state = new State.ByReference();
-        return library.XInputGetState(0, state) == 0 ? state : null;
+        try {
+            return library.XInputGetState(0, state) == 0 ? state : null;
+        } catch (UnsatisfiedLinkError exception) {
+            unavailableReason = "XInput çağrısı başarısız oldu";
+            System.err.println(unavailableReason + ": " + exception.getMessage());
+            library = null;
+            return null;
+        }
+    }
+
+    public String unavailableReason() {
+        return unavailableReason;
     }
 
     private XInput loadLibrary() {
+        UnsatisfiedLinkError lastError = null;
         for (String name : List.of("xinput1_4", "xinput1_3", "xinput9_1_0")) {
             try {
                 return Native.load(name, XInput.class);
-            } catch (UnsatisfiedLinkError ignored) {
+            } catch (UnsatisfiedLinkError exception) {
+                lastError = exception;
             }
+        }
+        unavailableReason = "XInput kitaplığı yüklenemedi";
+        if (lastError != null) {
+            System.err.println(unavailableReason + ": " + lastError.getMessage());
         }
         return null;
     }
 
-    public static void setKeyDown(String key, boolean down) {
+    public void setKeyDown(String key, boolean down) {
         Integer vk = VirtualKeys.code(key);
         if (vk == null) {
             return;
         }
         try {
-            KeyboardUser32 user32 = Native.load("user32", KeyboardUser32.class);
-            user32.keybd_event(vk.byteValue(), (byte) 0,
+            keyboard().keybd_event(vk.byteValue(), (byte) 0,
                     down ? 0 : 0x0002, Pointer.NULL);
-        } catch (UnsatisfiedLinkError ignored) {
+        } catch (UnsatisfiedLinkError exception) {
+            throw new IllegalStateException("Windows klavye API'si kullanılamıyor", exception);
         }
+    }
+
+    private KeyboardUser32 keyboard() {
+        if (!keyboardLoadAttempted) {
+            keyboardLoadAttempted = true;
+            try {
+                keyboard = Native.load("user32", KeyboardUser32.class);
+            } catch (UnsatisfiedLinkError exception) {
+                keyboardLoadFailure = exception;
+            }
+        }
+        if (keyboard == null) {
+            throw new IllegalStateException("Windows klavye API'si yüklenemedi", keyboardLoadFailure);
+        }
+        return keyboard;
     }
 }

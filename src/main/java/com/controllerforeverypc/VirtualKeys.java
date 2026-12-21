@@ -1,6 +1,7 @@
 package com.controllerforeverypc;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class VirtualKeys {
@@ -28,6 +29,6 @@ public class VirtualKeys {
     }
 
     public static Integer code(String key) {
-        return key == null ? null : CODES.get(key.toLowerCase());
+        return key == null ? null : CODES.get(key.toLowerCase(Locale.ROOT));
     }
 }
