@@ -11,7 +11,7 @@ Windows için XInput oyun kollarını klavye tuşlarına eşleyen, Steam ve Epic
 - Steam ve Epic Games launcher'larını ayrı ayrı algılama
 - RetroArch, Dolphin, PCSX2, RPCS3, Cemu ve Yuzu/Lemonade emülatörlerini algılama
 - Birden fazla kontrol profili arasında geçiş
-- Windows için tek dosyalı EXE oluşturma
+- Maven ile paketlenen Java uygulaması
 
 ## Ekran görüntüsü
 
@@ -21,17 +21,22 @@ Uygulamayı çalıştırdıktan sonra ekran görüntüsünü bu bölüme ekleyeb
 
 ### Hazır EXE
 
-GitHub deposundaki **Releases** bölümünden `JOYController.exe` dosyasını indirin ve çalıştırın. Windows SmartScreen, imzalanmamış uygulamalar için uyarı gösterebilir.
+GitHub deposundaki **Releases** bölümünden `JOYController.jar` dosyasını indirin ve çalıştırın.
 
-### Kaynak koddan çalıştırma
+### Java kaynak koddan çalıştırma
 
-Windows 10/11 ve Python 3.11 veya üstü gerekir. Python kurulumunda **Add Python to PATH** seçeneğini etkinleştirin.
+Java 21 ve Maven gerekir.
 
 ```powershell
 git clone <depo-adresi>
 cd <proje-klasoru>
-py -m pip install -r requirements.txt
-py main.py
+mvn javafx:run
+```
+
+Testleri çalıştırmak için:
+
+```powershell
+mvn test
 ```
 
 Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan eşleme:
@@ -44,45 +49,40 @@ Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan e�
 | D-pad | Ok tuşları |
 | Start / Back | Enter / Escape |
 
-## Windows EXE oluşturma
-
-Proje klasöründe `build.bat` dosyasına çift tıklayın. Betik `.venv` adında izole bir Python ortamı kurar, paketleme bağımlılıklarını yükler ve uygulamayı oluşturur:
-
-```text
-dist/JOYController.exe
-```
-
-Elle oluşturmak için:
+## Java derleme
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements-build.txt
-python -m PyInstaller --clean --noconfirm --onefile --windowed --name JOYController --add-data "profiles.json;." main.py
+mvn clean package
 ```
 
-EXE, derleme yapılan Windows mimarisi ve Python sürümü için oluşturulur. Windows EXE'si macOS veya Linux üzerinde üretilmez.
+Çalıştırılabilir JAR `target/JOYController.jar` dosyasına oluşturulur:
+
+```powershell
+java -jar target/JOYController.jar
+```
+
+JavaFX Maven eklentisiyle geliştirme çalıştırması da kullanılabilir. Windows XInput ve tuş gönderme desteği yalnızca Windows'ta etkindir.
 
 ## GitHub Release yayınlama
 
-`v0.1.0` gibi bir sürüm etiketi gönderildiğinde GitHub Actions testleri çalıştırır, Windows EXE'sini derler ve dosyayı GitHub Release'e ekler:
+`v1.0.0` gibi bir sürüm etiketi gönderildiğinde GitHub Actions testleri çalıştırır, Java JAR dosyasını derler ve GitHub Release'e ekler:
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
-İş akışı `.github/workflows/release.yml` içindedir. Örnekteki `v0.1.0` etiketini yayınladığınız sürüm numarasıyla değiştirin.
+İş akışı `.github/workflows/release.yml` içindedir.
 
 ## Testler
 
 ```powershell
-py -m unittest discover -v
+mvn test
 ```
 
 ## Ayarlar ve gizlilik
 
-EXE sürümünde profiller `%APPDATA%\JOY Controller\profiles.json` konumunda saklanır. Kaynak kodla çalıştırıldığında proje klasöründeki `profiles.json` kullanılır. Uygulama launcher ve emülatörlerin çalışan süreç adlarını kontrol eder; oyunları başlatmaz ve ağ üzerinden veri göndermez.
+Profiller `%APPDATA%\JOY Controller\profiles.json` konumunda saklanır. Uygulama launcher ve emülatörlerin çalışan süreç adlarını kontrol eder; oyunları başlatmaz ve ağ üzerinden veri göndermez.
 
 ## Bilinen sınırlamalar
 

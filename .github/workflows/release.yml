@@ -15,21 +15,20 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
-          python-version: "3.14"
-
-      - name: Install dependencies
-        run: python -m pip install -r requirements-build.txt
+          distribution: temurin
+          java-version: "21"
+          cache: maven
 
       - name: Run tests
-        run: python -m unittest discover -v
+        run: mvn test
 
-      - name: Build executable
-        run: python -m PyInstaller --clean --noconfirm --onefile --windowed --name JOYController --add-data "profiles.json;." main.py
+      - name: Package Java application
+        run: mvn clean package
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" "dist/JOYController.exe" --generate-notes
+        run: gh release create "$env:GITHUB_REF_NAME" "target/JOYController.jar" --generate-notes
