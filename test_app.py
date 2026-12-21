@@ -1,3 +1,5 @@
+# Copyright (C) 2026 iyibilagaheren-lab
+
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory

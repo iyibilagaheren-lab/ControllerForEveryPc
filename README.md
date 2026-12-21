@@ -97,4 +97,6 @@ Hata bildirimleri ve geliştirme önerileri için GitHub Issues kullanabilirsini
 
 ## Lisans
 
+Copyright (C) 2026 iyibilagaheren-lab.
+
 Bu proje [GNU Genel Kamu Lisansı v3.0](https://www.gnu.org/licenses/gpl-3.0.html) ile lisanslanmıştır. Lisansın tam metni depo içindeki [LICENSE](LICENSE) dosyasındadır.

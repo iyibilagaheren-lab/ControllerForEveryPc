@@ -1,3 +1,5 @@
+# Copyright (C) 2026 iyibilagaheren-lab
+
 import json
 import os
 import sys
