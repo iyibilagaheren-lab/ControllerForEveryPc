@@ -61,6 +61,9 @@ if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed with exit code $LASTEXITCODE."
 }
 
+$launcher = Get-Item "target\JOYController\JOYController.exe"
+$launcher.IsReadOnly = $false
+
 Start-Sleep -Seconds 2
 Compress-Archive `
     -Path "target\JOYController" `
