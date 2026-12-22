@@ -1,47 +1,49 @@
 # JOY Controller
 
-Windows için Xbox ve PlayStation oyun kollarını klavye tuşlarına eşleyen, oyun kütüphanesini mağaza ve yayıncıya göre düzenleyen masaüstü uygulaması.
+[Türkçe](#türkçe) | [English](#english)
 
-## Özellikler
+## Türkçe
 
-- Xbox ve PlayStation oyun kollarını algılama
-- Her kol profili için tuşları, iki analoğu, ölü bölgeyi ve hassasiyeti ayrı ayrı ayarlama
-- Sistem, açık veya koyu tema seçimi
-- Steam ve Epic Games'teki kurulu oyunları tarama; PlayStation ve Xbox oyunlarını yayıncı/ad bilgisine göre sınıflandırma
+JOY Controller, Windows'ta Xbox ve PlayStation oyun kollarını klavye tuşlarına eşleyen; kurulu oyunları mağaza ve yayıncı bilgilerine göre düzenleyen bir masaüstü uygulamasıdır.
+
+### Özellikler
+
+- Xbox ve PlayStation kolları için ayrı tuş eşleme profilleri
+- Sol ve sağ analog için ayrı yön tuşları, ölü bölge ve hassasiyet ayarları
+- Sistem, açık ve koyu tema seçenekleri
+- Steam ve Epic Games'te kurulu oyunları tarama; PlayStation ve Xbox yayıncılarını sınıflandırma
 - İsteğe bağlı çevrimiçi mağaza metadata sorgusu
-- RetroArch, Dolphin, PCSX2, RPCS3, Cemu ve Yuzu/Lemonade emülatörlerini algılama
-- Birden fazla kontrol profili arasında geçiş ve profil başına kayıt
-- Maven ile paketlenen Java uygulaması
+- Çalışan RetroArch, Dolphin, PCSX2, RPCS3, Cemu ve Yuzu/Lemonade süreçlerini algılama
+- Birden fazla kontrol profili ve profil başına ayar kaydı
 
-## Ekran görüntüsü
+### Gereksinimler
 
-Uygulamayı çalıştırdıktan sonra ekran görüntüsünü bu bölüme ekleyebilirsiniz.
+- Windows 10 veya üzeri
+- Kaynaktan derlemek için Java 25 JDK ve Maven 3.9+
+- Kontrolcü algılama ve klavye girdisi Windows'a özeldir
 
-## Hızlı başlangıç
+### Hazır Windows sürümünü kullanma
 
-### Hazır Windows paketi
+GitHub deposundaki **Releases** bölümünden `JOYController-windows.zip` dosyasını indirip çıkarın. Java kurmadan çalıştırmak için `JOYController\JOYController.exe` dosyasını açın.
 
-GitHub deposundaki **Releases** bölümünden `JOYController-windows.zip` dosyasını indirin ve çıkartın. Java kurmadan çalıştırmak için çıkartılan klasördeki `JOYController\JOYController.exe` dosyasını açın.
-
-### Java kaynak koddan çalıştırma
-
-Java 25 ve Maven gerekir. Kontrolcü algılama ve klavye girdisi Windows'a özeldir.
+### Kaynaktan çalıştırma ve test
 
 ```powershell
-git clone <depo-adresi>
-cd <proje-klasoru>
 mvn javafx:run
+mvn clean verify
 ```
 
-Testleri çalıştırmak için:
+### Windows paketi oluşturma
+
+JavaFX ve Java runtime içeren paket ile ZIP arşivi `target` klasöründe oluşturulur:
 
 ```powershell
-mvn test
+.\build-windows.ps1
 ```
 
-Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan eşleme:
+### Varsayılan eşlemeler
 
-| Oyun kolu | Klavye |
+| Kol | Klavye |
 | --- | --- |
 | Sol analog | W / A / S / D |
 | Sağ analog | I / J / K / L |
@@ -50,47 +52,90 @@ Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan e�
 | D-pad | Ok tuşları |
 | Start / Back | Enter / Escape |
 
-## Windows uygulama paketi oluşturma
+PlayStation ayar ekranında yüz tuşları Cross, Circle, Square ve Triangle olarak gösterilir.
+
+### Ayarlar ve gizlilik
+
+Profiller ve tercihler `%APPDATA%\JOY Controller` altında saklanır. Çevrimiçi metadata sorgusu Ayarlar'dan kapatılabilir. Açık olduğunda Steam oyunlarının kimlikleri, Epic oyunlarının adları yayıncı eşleştirmesi için Steam mağaza servisine gönderilebilir; hesap bilgileri gönderilmez.
+
+### Sınırlamalar
+
+- Uygulama sanal oyun kolu oluşturmaz; etkin pencereye klavye tuşu gönderir. Oyun klavye girişini desteklemelidir.
+- Yerel olarak tanınmayan yayıncılar, çevrimiçi sorgu kapalıysa **Diğer** olarak görünür.
+- Emülatör ekranı ROM dosyalarını aramaz; yalnızca çalışan emülatör süreçlerini algılar.
+- Uygulama oyunları başlatmaz veya mağaza ayarlarını değiştirmez.
+
+### Sürüm ve lisans
+
+Güncel sürüm: **1.1.0**. Sürüm etiketleri GitHub Actions ile Windows paketini oluşturup GitHub Release'e yükler.
+
+Bu proje [GNU Genel Kamu Lisansı v3.0](https://www.gnu.org/licenses/gpl-3.0.html) ile lisanslanmıştır. Tam metin için [LICENSE](LICENSE) dosyasına bakın.
+
+## English
+
+JOY Controller is a Windows desktop application that maps Xbox and PlayStation controllers to keyboard keys and organizes installed games by store and publisher.
+
+### Features
+
+- Separate button-mapping profiles for Xbox and PlayStation controllers
+- Independent direction mappings, dead zones, and sensitivity for both sticks
+- System, light, and dark themes
+- Scans installed Steam and Epic Games titles and classifies PlayStation and Xbox publishers
+- Optional online store metadata lookup
+- Detects running RetroArch, Dolphin, PCSX2, RPCS3, Cemu, and Yuzu/Lemonade processes
+- Multiple controller profiles with per-profile settings
+
+### Requirements
+
+- Windows 10 or later
+- Java 25 JDK and Maven 3.9+ to build from source
+- Controller detection and keyboard input are Windows-specific
+
+### Use the Windows release
+
+Download and extract `JOYController-windows.zip` from the repository's **Releases** page. Run `JOYController\JOYController.exe`; Java does not need to be installed separately.
+
+### Run from source and test
+
+```powershell
+mvn javafx:run
+mvn clean verify
+```
+
+### Build the Windows package
+
+The app image and ZIP archive, including JavaFX and a Java runtime, are written under `target`:
 
 ```powershell
 .\build-windows.ps1
 ```
 
-JavaFX ve Java runtime içeren Windows uygulaması `target/JOYController` altında, dağıtım ZIP'i `target/JOYController-windows.zip` konumunda oluşturulur. Uygulamayı kaynak koddan çalıştırmak için `mvn javafx:run` kullanın.
+### Default mappings
 
-## GitHub Release yayınlama
+| Controller | Keyboard |
+| --- | --- |
+| Left stick | W / A / S / D |
+| Right stick | I / J / K / L |
+| A / B / X / Y | Z / X / A / S |
+| LB / RB | Q / E |
+| D-pad | Arrow keys |
+| Start / Back | Enter / Escape |
 
-`v1.0.1` gibi bir sürüm etiketi gönderildiğinde GitHub Actions testleri çalıştırır, Windows uygulama paketini oluşturur ve GitHub Release'e ekler:
+The PlayStation settings page labels the face buttons Cross, Circle, Square, and Triangle.
 
-```powershell
-git tag v1.0.1
-git push origin v1.0.1
-```
+### Settings and privacy
 
-İş akışı `.github/workflows/release.yml` içindedir.
+Profiles and preferences are stored under `%APPDATA%\JOY Controller`. Online metadata lookup can be disabled in Settings. When enabled, Steam app IDs and Epic game titles may be sent to the Steam store service to resolve publisher information; account credentials are never sent.
 
-## Testler
+### Limitations
 
-```powershell
-mvn test
-```
+- The app sends keyboard input to the active window; it does not create a virtual gamepad. The game must accept keyboard input.
+- Publishers that cannot be identified locally remain **Other** when online lookup is disabled.
+- The emulator page does not scan ROM files; it detects running emulator processes only.
+- The app does not launch games or modify store settings.
 
-## Ayarlar ve gizlilik
+### Release and license
 
-Profiller ve görünüm tercihleri `%APPDATA%\JOY Controller` konumunda saklanır. Çevrimiçi metadata sorgusu Ayarlar'dan açılıp kapatılabilir; açıldığında kurulu oyun adları ve Steam kimlikleri yayıncı eşleştirmesi için mağaza servisine gönderilir. Hesap bilgisi kullanılmaz.
+Current release: **1.1.0**. Pushing a version tag runs the GitHub Actions workflow, builds the Windows package, and uploads it to a GitHub Release.
 
-## Bilinen sınırlamalar
-
-- Uygulama klavye tuşları gönderir; sanal Xbox/PlayStation kolu oluşturmaz. Bu nedenle yalnızca klavye girişini kabul eden oyunlarda işe yarar.
-- Oyun yayıncısı yerel olarak belirlenemezse çevrimiçi sorgu kapalı olduğunda oyun "Diğer" olarak kalabilir.
-- Emülatör ekranı ROM dosyalarını taramaz; yalnızca çalışan emülatör süreçlerini algılar. Oyunları başlatmaz ve launcher ayarlarını değiştirmez.
-
-## Katkıda bulunma
-
-Hata bildirimleri ve geliştirme önerileri için GitHub Issues kullanabilirsiniz. Değişiklik göndermeden önce testleri çalıştırın.
-
-## Lisans
-
-Copyright (C) 2026 iyibilagaheren-lab.
-
-Bu proje [GNU Genel Kamu Lisansı v3.0](https://www.gnu.org/licenses/gpl-3.0.html) ile lisanslanmıştır. Lisansın tam metni depo içindeki [LICENSE](LICENSE) dosyasındadır.
+This project is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html). See [LICENSE](LICENSE) for the full text.
