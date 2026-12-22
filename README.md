@@ -25,7 +25,7 @@ GitHub deposundaki **Releases** bölümünden `JOYController-windows.zip` dosyas
 
 ### Java kaynak koddan çalıştırma
 
-Java 21 ve Maven gerekir. Kontrolcü algılama ve klavye girdisi Windows'a özeldir.
+Java 25 ve Maven gerekir. Kontrolcü algılama ve klavye girdisi Windows'a özeldir.
 
 ```powershell
 git clone <depo-adresi>
