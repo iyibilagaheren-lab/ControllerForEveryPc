@@ -1,16 +1,16 @@
 # JOY Controller
 
-Windows için XInput oyun kollarını klavye tuşlarına eşleyen, Steam ve Epic Games gibi oyun platformlarının açık olup olmadığını gösteren masaüstü uygulaması.
-
-> **Durum:** Erken geliştirme aşamasında bir prototiptir. Aşağıdaki destek ve sınırlamaları inceleyerek kullanın.
+Windows için Xbox ve PlayStation oyun kollarını klavye tuşlarına eşleyen, oyun kütüphanesini mağaza ve yayıncıya göre düzenleyen masaüstü uygulaması.
 
 ## Özellikler
 
-- XInput uyumlu oyun kollarını algılama
-- Oyun kolu tuşlarını ve sol analog çubuğu klavye girdilerine eşleme
-- Steam ve Epic Games launcher'larını ayrı ayrı algılama
+- Xbox ve PlayStation oyun kollarını algılama
+- Her kol profili için tuşları, iki analoğu, ölü bölgeyi ve hassasiyeti ayrı ayrı ayarlama
+- Sistem, açık veya koyu tema seçimi
+- Steam ve Epic Games'teki kurulu oyunları tarama; PlayStation ve Xbox oyunlarını yayıncı/ad bilgisine göre sınıflandırma
+- İsteğe bağlı çevrimiçi mağaza metadata sorgusu
 - RetroArch, Dolphin, PCSX2, RPCS3, Cemu ve Yuzu/Lemonade emülatörlerini algılama
-- Birden fazla kontrol profili arasında geçiş
+- Birden fazla kontrol profili arasında geçiş ve profil başına kayıt
 - Maven ile paketlenen Java uygulaması
 
 ## Ekran görüntüsü
@@ -44,6 +44,7 @@ Uygulama açıkken oyun veya emülatör penceresini öne getirin. Varsayılan e�
 | Oyun kolu | Klavye |
 | --- | --- |
 | Sol analog | W / A / S / D |
+| Sağ analog | I / J / K / L |
 | A / B / X / Y | Z / X / A / S |
 | LB / RB | Q / E |
 | D-pad | Ok tuşları |
@@ -76,14 +77,13 @@ mvn test
 
 ## Ayarlar ve gizlilik
 
-Profiller `%APPDATA%\JOY Controller\profiles.json` konumunda saklanır. Uygulama launcher ve emülatörlerin çalışan süreç adlarını kontrol eder; oyunları başlatmaz ve ağ üzerinden veri göndermez.
+Profiller ve görünüm tercihleri `%APPDATA%\JOY Controller` konumunda saklanır. Çevrimiçi metadata sorgusu Ayarlar'dan açılıp kapatılabilir; açıldığında kurulu oyun adları ve Steam kimlikleri yayıncı eşleştirmesi için mağaza servisine gönderilir. Hesap bilgisi kullanılmaz.
 
 ## Bilinen sınırlamalar
 
-- Yalnızca Windows ve XInput uyumlu kollar hedeflenmiştir; DirectInput desteği yoktur.
-- Uygulama sanal Xbox/PlayStation kolu oluşturmaz; oyunlara klavye tuşu gönderir. Bu nedenle yalnızca klavye girişini kabul eden oyunlarda işe yarar.
-- Steam ve Epic Games entegrasyonu, launcher'ın çalışıp çalışmadığını gösterir; oyun kütüphanesini taramaz, oyun başlatmaz ve launcher ayarlarını değiştirmez.
-- Otomatik emülatör algılama, oyun başına profil seçimi ve tuş düzenleme arayüzü henüz prototip kapsamı dışındadır.
+- Uygulama klavye tuşları gönderir; sanal Xbox/PlayStation kolu oluşturmaz. Bu nedenle yalnızca klavye girişini kabul eden oyunlarda işe yarar.
+- Oyun yayıncısı yerel olarak belirlenemezse çevrimiçi sorgu kapalı olduğunda oyun "Diğer" olarak kalabilir.
+- Emülatör ekranı ROM dosyalarını taramaz; yalnızca çalışan emülatör süreçlerini algılar. Oyunları başlatmaz ve launcher ayarlarını değiştirmez.
 
 ## Katkıda bulunma
 
