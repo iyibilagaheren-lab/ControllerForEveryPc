@@ -36,6 +36,7 @@ mvn clean verify
 ### Windows paketi oluşturma
 
 JavaFX ve Java runtime içeren paket ile ZIP arşivi `target` klasöründe oluşturulur:
+Windows runtime'ı, mağaza metadata sorguları için gereken `java.net.http` modülünü de içerir.
 
 ```powershell
 .\build-windows.ps1
@@ -105,6 +106,7 @@ mvn clean verify
 ### Build the Windows package
 
 The app image and ZIP archive, including JavaFX and a Java runtime, are written under `target`:
+The Windows runtime also includes the `java.net.http` module required for store metadata lookups.
 
 ```powershell
 .\build-windows.ps1
