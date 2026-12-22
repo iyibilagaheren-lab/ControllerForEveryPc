@@ -78,7 +78,7 @@ public class StoreMetadataClient {
     private JsonObject getJson(URI uri) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(7))
-                .header("User-Agent", "JOYController/1.1.0")
+                .header("User-Agent", "JOYController/1.1.1")
                 .header("Accept", "application/json")
                 .GET()
                 .build();

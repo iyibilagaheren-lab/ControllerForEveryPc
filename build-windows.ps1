@@ -54,8 +54,8 @@ if (-not (Test-Path $jpackage)) {
     --main-jar $applicationJar.Name `
     --main-class com.controllerforeverypc.Launcher `
     --module-path target/javafx-modules `
-    --add-modules javafx.controls `
-    --java-options "--add-modules=javafx.controls" `
+    --add-modules javafx.controls,java.net.http `
+    --java-options "--add-modules=javafx.controls,java.net.http" `
     --dest target
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed with exit code $LASTEXITCODE."

@@ -67,7 +67,7 @@ Profiller ve tercihler `%APPDATA%\JOY Controller` altında saklanır. Çevrimiç
 
 ### Sürüm ve lisans
 
-Güncel sürüm: **1.1.0**. Sürüm etiketleri GitHub Actions ile Windows paketini oluşturup GitHub Release'e yükler.
+Güncel sürüm: **1.1.1**. Sürüm etiketleri GitHub Actions ile Windows paketini oluşturup GitHub Release'e yükler.
 
 Bu proje [GNU Genel Kamu Lisansı v3.0](https://www.gnu.org/licenses/gpl-3.0.html) ile lisanslanmıştır. Tam metin için [LICENSE](LICENSE) dosyasına bakın.
 
@@ -136,6 +136,6 @@ Profiles and preferences are stored under `%APPDATA%\JOY Controller`. Online met
 
 ### Release and license
 
-Current release: **1.1.0**. Pushing a version tag runs the GitHub Actions workflow, builds the Windows package, and uploads it to a GitHub Release.
+Current release: **1.1.1**. Pushing a version tag runs the GitHub Actions workflow, builds the Windows package, and uploads it to a GitHub Release.
 
 This project is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html). See [LICENSE](LICENSE) for the full text.
