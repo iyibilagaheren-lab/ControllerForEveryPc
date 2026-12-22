@@ -1,343 +1,686 @@
 package com.controllerforeverypc;
 
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Alert;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Slider;
+import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
-import javafx.animation.KeyFrame;
-import javafx.animation.Timeline;
 
+import java.io.IOException;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 public class JoyControllerApp extends Application {
-    private final XInputController controller = new XInputController();
+    private static final List<String> NAVIGATION = List.of(
+            "Genel Bakış", "PlayStation", "Xbox", "Eski Emülatör", "Steam", "Epic Games",
+            "Kol Ayarları", "Ayarlar"
+    );
+    private static final List<String> BUTTON_KEYS = List.of(
+            "A", "B", "X", "Y", "LB", "RB", "Start", "Back",
+            "DPadUp", "DPadDown", "DPadLeft", "DPadRight"
+    );
+    private static final Map<String, String> PLAYSTATION_BUTTON_LABELS = Map.of(
+            "A", "Cross", "B", "Circle", "X", "Square", "Y", "Triangle",
+            "LB", "L1", "RB", "R1", "Start", "Options", "Back", "Share / Create"
+    );
+    private static final List<String> DIRECTIONS = List.of("up", "down", "left", "right");
+
+    private final GamepadService gamepads = new GamepadService();
+    private final KeyboardInput keyboard = new KeyboardInput();
+    private final GameLibraryService gameLibrary = new GameLibraryService();
     private final Set<String> pressedKeys = new HashSet<>();
+    private final Map<String, TextField> mappingInputs = new LinkedHashMap<>();
+    private final ExecutorService background = Executors.newSingleThreadExecutor(task -> {
+        Thread thread = new Thread(task, "joy-background");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private List<Profile> profiles;
     private Profile activeProfile;
+    private Profile.ControllerSettings controllerSettings;
+    private AppPreferences preferences;
+    private List<InstalledGame> installedGames = List.of();
+    private String selectedFamily = "Xbox";
+    private String connectedFamily = "Xbox";
+    private String connectedControllerName;
+    private String activePage = "Genel Bakış";
+    private BorderPane root;
+    private VBox pageBody;
     private Label controllerStatus;
     private Label overviewControllerStatus;
-    private Label steamStatus;
-    private Label epicStatus;
-    private Label emulatorStatus;
-    private VBox mappingRows;
+    private Label pageHeading;
+    private Label pageSubtitle;
+    private Label libraryStatus;
+    private Button libraryRefresh;
+    private ComboBox<String> profileSelector;
+    private ComboBox<String> familySelector;
     private Timeline controllerTimer;
-    private ScheduledExecutorService platformScanner;
-    private boolean keyboardErrorShown;
+    private boolean libraryScanRunning;
 
     @Override
     public void start(Stage stage) {
         try {
             profiles = ProfileStore.load();
             activeProfile = profiles.getFirst();
+            preferences = SettingsStore.load();
         } catch (IllegalStateException exception) {
-            Alert alert = new Alert(Alert.AlertType.ERROR);
-            alert.setTitle("JOY Controller");
-            alert.setHeaderText("Profiller yüklenemedi");
-            alert.setContentText(exception.getMessage());
-            alert.showAndWait();
+            showError("Ayarlar yüklenemedi", exception.getMessage());
             Platform.exit();
             return;
         }
 
+        root = new BorderPane();
+        root.getStyleClass().add("app-root");
+        root.setLeft(createSidebar());
+
+        VBox main = new VBox(0);
+        main.getStyleClass().add("main-content");
+        main.getChildren().add(createHeader());
+        pageBody = new VBox(18);
+        pageBody.getStyleClass().add("page-body");
+        ScrollPane scroll = new ScrollPane(pageBody);
+        scroll.setFitToWidth(true);
+        scroll.getStyleClass().add("page-scroll");
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        main.getChildren().add(scroll);
+        root.setCenter(main);
+
+        Scene scene = new Scene(root, 1100, 760);
+        scene.getStylesheets().add(getClass().getResource("/app.css").toExternalForm());
         stage.setTitle("JOY | Oyun Kolu Merkezi");
         stage.setMinWidth(900);
-        stage.setMinHeight(620);
-
-        BorderPane root = new BorderPane();
-        root.setLeft(sidebar());
-        root.setCenter(mainContent());
-
-        Scene scene = new Scene(root, 1080, 700);
+        stage.setMinHeight(650);
         stage.setScene(scene);
-        stage.setOnCloseRequest(event -> stopTimers());
+        stage.setOnCloseRequest(event -> shutdown());
+        applyTheme();
+        navigate("Genel Bakış");
         stage.show();
-        startTimers();
+        startControllerPolling();
+        refreshLibrary();
     }
 
-    private VBox sidebar() {
+    private VBox createSidebar() {
         VBox sidebar = new VBox(8);
-        sidebar.setPrefWidth(220);
-        sidebar.setPadding(new Insets(26, 12, 16, 12));
-        sidebar.setStyle("-fx-background-color: #0b1020;");
+        sidebar.getStyleClass().add("sidebar");
+        sidebar.setPrefWidth(230);
+        sidebar.setPadding(new Insets(25, 12, 16, 12));
 
         Label brand = new Label("JOY");
-        brand.setStyle("-fx-text-fill: #8b9cff; -fx-font-size: 22px; -fx-font-weight: bold;");
-        Label subtitle = new Label("CONTROLLER HUB");
-        subtitle.setStyle("-fx-text-fill: #68738d; -fx-font-size: 8px; -fx-font-weight: bold;");
+        brand.getStyleClass().add("brand");
+        Label tagline = new Label("CONTROLLER HUB");
+        tagline.getStyleClass().add("tagline");
+        VBox brandBox = new VBox(2, brand, tagline);
+        brandBox.setPadding(new Insets(0, 10, 28, 10));
+        sidebar.getChildren().add(brandBox);
+
+        Label menuTitle = new Label("MENÜ");
+        menuTitle.getStyleClass().add("section-label");
+        menuTitle.setPadding(new Insets(0, 10, 4, 10));
+        sidebar.getChildren().add(menuTitle);
+
+        for (String item : NAVIGATION) {
+            Button button = new Button(item);
+            button.getStyleClass().add("nav-button");
+            button.setMaxWidth(Double.MAX_VALUE);
+            button.setAlignment(Pos.CENTER_LEFT);
+            button.setOnAction(event -> navigate(item));
+            sidebar.getChildren().add(button);
+        }
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-
-        VBox footer = new VBox(5);
-        footer.setPadding(new Insets(12));
-        footer.setStyle("-fx-background-color: #111a2e; -fx-background-radius: 8;");
-        Label footerTitle = new Label("XINPUT DURUMU");
-        footerTitle.setStyle("-fx-text-fill: #6f7c98; -fx-font-size: 8px; -fx-font-weight: bold;");
+        Label statusTitle = new Label("BAĞLI KOL");
+        statusTitle.getStyleClass().add("section-label");
         controllerStatus = new Label("Kol bekleniyor");
-        controllerStatus.setStyle("-fx-text-fill: #c1cadb; -fx-font-size: 9px;");
-        footer.getChildren().addAll(footerTitle, controllerStatus);
-
-        sidebar.getChildren().addAll(brand, subtitle, spacer, footer);
+        controllerStatus.getStyleClass().add("status-text");
+        VBox statusCard = new VBox(7, statusTitle, controllerStatus);
+        statusCard.getStyleClass().add("status-card");
+        statusCard.setPadding(new Insets(12));
+        sidebar.getChildren().addAll(spacer, statusCard);
         return sidebar;
     }
 
-    private VBox mainContent() {
-        VBox content = new VBox(18);
-        content.setPadding(new Insets(24, 32, 28, 32));
-        content.setStyle("-fx-background-color: #0f1729;");
+    private VBox createHeader() {
+        VBox header = new VBox(5);
+        header.getStyleClass().add("page-header");
+        pageHeading = new Label();
+        pageHeading.getStyleClass().add("page-title");
+        pageSubtitle = new Label();
+        pageSubtitle.getStyleClass().add("page-subtitle");
+        header.getChildren().addAll(pageHeading, pageSubtitle);
+        return header;
+    }
 
-        Label eyebrow = new Label("OYUN KOLU YARDIMCISI");
-        eyebrow.setStyle("-fx-text-fill: #7986a5; -fx-font-size: 8px; -fx-font-weight: bold;");
-        Label heading = new Label("Genel bakış");
-        heading.setStyle("-fx-text-fill: #f2f5fb; -fx-font-size: 22px; -fx-font-weight: bold;");
-        Label description = new Label("Oyun kolu ve oyun platformlarının durumu tek yerde.");
-        description.setStyle("-fx-text-fill: #8995ad; -fx-font-size: 10px;");
+    private void navigate(String page) {
+        activePage = page;
+        pageHeading.setText(page);
+        pageSubtitle.setText(switch (page) {
+            case "PlayStation" -> "PlayStation yayıncılarına göre bulunan kurulu oyunlar.";
+            case "Xbox" -> "Xbox ve Microsoft yayıncılarına göre bulunan kurulu oyunlar.";
+            case "Eski Emülatör" -> "Bilgisayarda algılanan retro oyun emülatörleri.";
+            case "Steam", "Epic Games" -> page + " kütüphanesindeki kurulu oyunlar ve sınıfları.";
+            case "Kol Ayarları" -> "Xbox ve PlayStation kolları için ayrı tuş ve analog profilleri.";
+            case "Ayarlar" -> "Görünüm ve oyun kütüphanesi tercihleri.";
+            default -> "Oyun kütüphanelerin ve bağlı kontrolcün tek yerde.";
+        });
+        root.getLeft().lookupAll(".nav-button").forEach(node -> {
+            Button button = (Button) node;
+            button.getStyleClass().remove("selected");
+            if (button.getText().equals(page)) button.getStyleClass().add("selected");
+        });
+        pageBody.getChildren().clear();
+        switch (page) {
+            case "PlayStation" -> showGames(InstalledGame.ConsoleCategory.PLAYSTATION, null);
+            case "Xbox" -> showGames(InstalledGame.ConsoleCategory.XBOX, null);
+            case "Steam" -> showGames(null, "Steam");
+            case "Epic Games" -> showGames(null, "Epic Games");
+            case "Eski Emülatör" -> showEmulators();
+            case "Kol Ayarları" -> showControllerSettings();
+            case "Ayarlar" -> showSettings();
+            default -> showOverview();
+        }
+    }
 
-        HBox statusRow = new HBox();
-        statusRow.setAlignment(Pos.CENTER_LEFT);
-        overviewControllerStatus = new Label();
-        statusRow.getChildren().add(overviewControllerStatus);
-        updateControllerStatus("Kol bekleniyor", false);
+    private void showOverview() {
+        VBox controllerCard = controllerCard();
+        overviewControllerStatus = (Label) controllerCard.getChildren().get(1);
+        pageBody.getChildren().add(controllerCard);
+        HBox categories = new HBox(12);
+        categories.getChildren().addAll(
+                summaryCard("PLAYSTATION", countGames(InstalledGame.ConsoleCategory.PLAYSTATION), "#7198ff"),
+                summaryCard("XBOX", countGames(InstalledGame.ConsoleCategory.XBOX), "#54d69a"),
+                summaryCard("STEAM", countStoreGames("Steam"), "#8bb8ff"),
+                summaryCard("EPIC GAMES", countStoreGames("Epic Games"), "#c5a5ff")
+        );
+        categories.getChildren().forEach(node -> HBox.setHgrow(node, Priority.ALWAYS));
+        pageBody.getChildren().add(categories);
 
-        Label platformsTitle = new Label("PLATFORM DURUMU");
-        platformsTitle.setStyle("-fx-text-fill: #8995ad; -fx-font-size: 9px; -fx-font-weight: bold;");
+        Label libraryHeading = sectionHeading("Kurulu oyun kütüphanesi");
+        pageBody.getChildren().add(libraryHeading);
+        addLibraryRefreshRow();
+        List<InstalledGame> recent = installedGames.stream().limit(8).toList();
+        pageBody.getChildren().add(gameList(recent));
+    }
 
-        HBox cards = new HBox(10);
-        VBox steam = platformCard("Steam", "PC oyun mağazası", "S", "#8bb8ff");
-        VBox epic = platformCard("Epic Games", "PC oyun mağazası", "E", "#f4f4f5");
-        VBox emulator = platformCard("Emülatörler", "Retro oyun platformları", "RET", "#c5a5ff");
-        HBox.setHgrow(steam, Priority.ALWAYS);
-        HBox.setHgrow(epic, Priority.ALWAYS);
-        HBox.setHgrow(emulator, Priority.ALWAYS);
-        steamStatus = findStatusLabel(steam);
-        epicStatus = findStatusLabel(epic);
-        emulatorStatus = findStatusLabel(emulator);
-        cards.getChildren().addAll(steam, epic, emulator);
+    private VBox controllerCard() {
+        VBox card = card("KONTROLCÜ DURUMU");
+        Label state = new Label(connectedControllerName == null
+                ? (gamepads.error() == null ? "Kol bekleniyor" : gamepads.error())
+                : connectedControllerName + " · " + connectedFamily);
+        state.getStyleClass().add(connectedControllerName == null ? "muted-text" : "success-text");
+        card.getChildren().add(state);
+        return card;
+    }
 
-        VBox profileCard = card("Aktif tuş eşlemesi");
-        ComboBox<String> profileSelector = new ComboBox<>();
-        profileSelector.getItems().addAll(profiles.stream().map(profile -> profile.name).toList());
+    private VBox summaryCard(String title, long count, String accent) {
+        VBox card = card(title);
+        Label countLabel = new Label(Long.toString(count));
+        countLabel.getStyleClass().add("summary-count");
+        countLabel.setStyle("-fx-text-fill: " + accent + ";");
+        card.getChildren().add(countLabel);
+        return card;
+    }
+
+    private void showGames(InstalledGame.ConsoleCategory category, String store) {
+        addLibraryRefreshRow();
+        List<InstalledGame> filtered = installedGames.stream()
+                .filter(game -> category == null || game.category() == category)
+                .filter(game -> store == null || game.store().equals(store))
+                .toList();
+        pageBody.getChildren().add(gameList(filtered));
+    }
+
+    private void showEmulators() {
+        Label explanation = new Label("Çalışan emülatör süreçleri otomatik algılanır. Oyun ROM dosyaları taranmaz.");
+        explanation.getStyleClass().add("muted-text");
+        pageBody.getChildren().add(explanation);
+        VBox list = card("EMÜLATÖR DURUMU");
+        Set<String> names = PlatformDetector.processNames();
+        PlatformDetector.EMULATORS.forEach((name, processes) -> {
+            boolean running = processes.stream().anyMatch(names::contains);
+            list.getChildren().add(listRow(name, running ? "ÇALIŞIYOR" : "Algılanmadı",
+                    running ? "success-text" : "muted-text"));
+        });
+        pageBody.getChildren().add(list);
+    }
+
+    private void showSettings() {
+        VBox appearance = card("GÖRÜNÜM");
+        Label themeLabel = new Label("Tema");
+        ComboBox<ThemeMode> theme = new ComboBox<>();
+        theme.getItems().setAll(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK);
+        theme.setValue(preferences.theme);
+        theme.setMaxWidth(260);
+        Label themeDescription = new Label("Sistem seçeneği Windows'un açık/koyu tercihini takip eder.");
+        themeDescription.getStyleClass().add("muted-text");
+        Button saveTheme = primaryButton("Görünüm ayarlarını kaydet");
+        saveTheme.setOnAction(event -> {
+            preferences.theme = theme.getValue();
+            if (savePreferences()) applyTheme();
+        });
+        appearance.getChildren().addAll(themeLabel, theme, themeDescription, saveTheme);
+
+        VBox library = card("OYUN KÜTÜPHANESİ");
+        CheckBox online = new CheckBox("Eşleşmeyen oyunlar için çevrimiçi yayıncı bilgisi kullan");
+        online.setSelected(preferences.onlineMetadata);
+        Label privacy = new Label("Kurulu oyun adları ve Steam kimlikleri mağaza metadata servisine sorgulanabilir. Hesap bilgisi gönderilmez.");
+        privacy.getStyleClass().add("muted-text");
+        privacy.setWrapText(true);
+        Button saveLibrary = primaryButton("Kütüphane ayarlarını kaydet");
+        saveLibrary.setOnAction(event -> {
+            preferences.onlineMetadata = online.isSelected();
+            if (savePreferences()) refreshLibrary();
+        });
+        library.getChildren().addAll(online, privacy, saveLibrary);
+        pageBody.getChildren().addAll(appearance, library);
+    }
+
+    private void showControllerSettings() {
+        VBox selection = card("KOL VE PROFİL");
+        familySelector = new ComboBox<>();
+        familySelector.getItems().setAll("Xbox", "PlayStation", "Other");
+        familySelector.setValue(selectedFamily);
+        familySelector.setMaxWidth(250);
+        profileSelector = new ComboBox<>();
+        profileSelector.getItems().setAll(profiles.stream().map(profile -> profile.name).toList());
         profileSelector.setValue(activeProfile.name);
-        profileSelector.setStyle("-fx-background-color: #26324c; -fx-text-fill: #f2f5fb;");
-        profileCard.getChildren().add(profileSelector);
-        mappingRows = new VBox(5);
-        profileCard.getChildren().add(mappingRows);
-        updateProfileMappings();
+        profileSelector.setMaxWidth(250);
+        familySelector.setOnAction(event -> {
+            selectedFamily = familySelector.getValue();
+            loadControllerSettings();
+            showControllerSettings();
+        });
         profileSelector.setOnAction(event -> {
             Profile selected = profiles.stream()
                     .filter(profile -> profile.name.equals(profileSelector.getValue()))
-                    .findFirst()
-                    .orElse(null);
-            if (selected != null && selected != activeProfile) {
+                    .findFirst().orElse(null);
+            if (selected != null) {
                 activeProfile = selected;
-                updateProfileMappings();
-                try {
-                    updatePressedKeys(Set.of());
-                } catch (IllegalStateException exception) {
-                    showKeyboardError(exception);
-                }
+                loadControllerSettings();
+                showControllerSettings();
             }
         });
+        selection.getChildren().addAll(new Label("Kol türü"), familySelector,
+                new Label("Kontrol profili"), profileSelector);
+        if (connectedControllerName != null) {
+            Label detected = new Label("Bağlı: " + connectedControllerName + " (" + connectedFamily + ")");
+            detected.getStyleClass().add("success-text");
+            selection.getChildren().add(detected);
+        }
 
-        content.getChildren().addAll(eyebrow, heading, description, statusRow, platformsTitle, cards, profileCard);
-        return content;
+        loadControllerSettings();
+        mappingInputs.clear();
+        VBox buttons = card("TUŞ EŞLEMELERİ");
+        GridPane buttonGrid = new GridPane();
+        buttonGrid.setHgap(12);
+        buttonGrid.setVgap(7);
+        int row = 0;
+        for (String key : BUTTON_KEYS) {
+            String label = selectedFamily.equals("PlayStation")
+                    ? PLAYSTATION_BUTTON_LABELS.getOrDefault(key, key) : key;
+            addMappingField(buttonGrid, row++, label, "buttons", key,
+                    controllerSettings.buttons.get(key));
+        }
+        buttons.getChildren().add(buttonGrid);
+
+        VBox analogs = card("SOL VE SAĞ ANALOG");
+        Slider leftDeadzone = slider(controllerSettings.leftDeadzone, 0, 50, "%");
+        Slider leftSensitivity = slider(controllerSettings.leftSensitivity, 0.25, 2.5, "x");
+        Slider rightDeadzone = slider(controllerSettings.rightDeadzone, 0, 50, "%");
+        Slider rightSensitivity = slider(controllerSettings.rightSensitivity, 0.25, 2.5, "x");
+        GridPane analogGrid = new GridPane();
+        analogGrid.setHgap(20);
+        analogGrid.setVgap(12);
+        analogGrid.add(new Label("Sol analog ölü bölge"), 0, 0);
+        analogGrid.add(leftDeadzone, 1, 0);
+        analogGrid.add(new Label("Sol analog hassasiyeti"), 0, 1);
+        analogGrid.add(leftSensitivity, 1, 1);
+        analogGrid.add(new Label("Sağ analog ölü bölge"), 0, 2);
+        analogGrid.add(rightDeadzone, 1, 2);
+        analogGrid.add(new Label("Sağ analog hassasiyeti"), 0, 3);
+        analogGrid.add(rightSensitivity, 1, 3);
+        analogs.getChildren().add(analogGrid);
+
+        VBox sticks = card("ANALOG YÖN TUŞLARI");
+        GridPane stickGrid = new GridPane();
+        stickGrid.setHgap(12);
+        stickGrid.setVgap(7);
+        int stickRow = 0;
+        for (String direction : DIRECTIONS) {
+            addMappingField(stickGrid, stickRow++, "Sol " + direction, "leftStick", direction,
+                    controllerSettings.leftStick.get(direction));
+        }
+        for (String direction : DIRECTIONS) {
+            addMappingField(stickGrid, stickRow++, "Sağ " + direction, "rightStick", direction,
+                    controllerSettings.rightStick.get(direction));
+        }
+        sticks.getChildren().add(stickGrid);
+
+        Button save = primaryButton("Kol ayarlarını kaydet");
+        save.setOnAction(event -> {
+            try {
+                Profile.ControllerSettings updated = copyControllerSettings(controllerSettings);
+                applyMappings(updated);
+                updated.leftDeadzone = (int) Math.round(leftDeadzone.getValue());
+                updated.rightDeadzone = (int) Math.round(rightDeadzone.getValue());
+                updated.leftSensitivity = round(leftSensitivity.getValue());
+                updated.rightSensitivity = round(rightSensitivity.getValue());
+                Profile.ControllerSettings previous = activeProfile.controllers.put(selectedFamily, updated);
+                try {
+                    ProfileStore.save(profiles);
+                } catch (IllegalStateException exception) {
+                    activeProfile.controllers.put(selectedFamily, previous);
+                    throw exception;
+                }
+                controllerSettings = updated;
+                showInfo("Ayarlar kaydedildi", "Kol eşlemeleri profilinize kaydedildi.");
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                showError("Ayarlar kaydedilemedi", exception.getMessage());
+            }
+        });
+        pageBody.getChildren().setAll(selection, buttons, analogs, sticks, save);
     }
 
-    private VBox card(String title) {
-        VBox card = new VBox(8);
-        card.setPadding(new Insets(16, 18, 16, 18));
-        card.setStyle("-fx-background-color: #172137; -fx-background-radius: 8;");
-        Label titleLabel = new Label(title.toUpperCase());
-        titleLabel.setStyle("-fx-text-fill: #8b9cff; -fx-font-size: 8px; -fx-font-weight: bold;");
-        card.getChildren().add(titleLabel);
-        return card;
+    private void loadControllerSettings() {
+        if (!activeProfile.controllers.containsKey(selectedFamily)) {
+            activeProfile.controllers.put(selectedFamily, Profile.defaultControllerSettings());
+        }
+        controllerSettings = activeProfile.controllers.get(selectedFamily);
     }
 
-    private VBox platformCard(String name, String subtitle, String initials, String accent) {
-        VBox card = card(name);
-        card.setPrefHeight(145);
-        Label initialsLabel = new Label(initials);
-        initialsLabel.setStyle("-fx-text-fill: " + accent + "; -fx-background-color: #26324c; -fx-font-size: 16px; -fx-font-weight: bold; -fx-padding: 10;");
-        Label subtitleLabel = new Label(subtitle);
-        subtitleLabel.setStyle("-fx-text-fill: #8491aa; -fx-font-size: 9px;");
-        Label status = new Label("●  BEKLENİYOR");
-        status.setStyle("-fx-text-fill: #8491aa; -fx-font-size: 8px; -fx-font-weight: bold;");
-        status.setUserData("platform-status");
-        card.getChildren().addAll(initialsLabel, subtitleLabel, status);
-        return card;
+    private void addMappingField(GridPane grid, int row, String label, String group,
+                                 String mappingKey, String value) {
+        Label name = new Label(label);
+        TextField input = new TextField(value == null ? "" : value);
+        input.setPromptText("örn. w, space, enter");
+        input.setMaxWidth(180);
+        grid.add(name, 0, row);
+        grid.add(input, 1, row);
+        mappingInputs.put(group + "/" + mappingKey, input);
     }
 
-    private Label findStatusLabel(VBox card) {
-        return card.getChildren().stream()
-                .filter(node -> node instanceof Label)
-                .map(node -> (Label) node)
-                .filter(label -> "platform-status".equals(label.getUserData()))
-                .findFirst()
-                .orElse(new Label());
+    private Profile.ControllerSettings copyControllerSettings(Profile.ControllerSettings source) {
+        Profile.ControllerSettings copy = new Profile.ControllerSettings();
+        copy.leftDeadzone = source.leftDeadzone;
+        copy.rightDeadzone = source.rightDeadzone;
+        copy.leftSensitivity = source.leftSensitivity;
+        copy.rightSensitivity = source.rightSensitivity;
+        copy.buttons.putAll(source.buttons);
+        copy.leftStick.putAll(source.leftStick);
+        copy.rightStick.putAll(source.rightStick);
+        return copy;
     }
 
-    private HBox mappingRow(String label, String keys) {
-        HBox row = new HBox();
+    private void applyMappings(Profile.ControllerSettings target) {
+        for (Map.Entry<String, TextField> entry : mappingInputs.entrySet()) {
+            String value = entry.getValue().getText().trim().toLowerCase(Locale.ROOT);
+            if (VirtualKeys.code(value) == null) {
+                throw new IllegalArgumentException("Desteklenmeyen tuş: " + value);
+            }
+            String[] parts = entry.getKey().split("/", 2);
+            Map<String, String> mappings = switch (parts[0]) {
+                case "buttons" -> target.buttons;
+                case "leftStick" -> target.leftStick;
+                default -> target.rightStick;
+            };
+            mappings.put(parts[1], value);
+        }
+    }
+
+    private Slider slider(double value, double minimum, double maximum, String unit) {
+        Slider slider = new Slider(minimum, maximum, value);
+        slider.setShowTickLabels(true);
+        slider.setShowTickMarks(true);
+        slider.setMajorTickUnit(unit.equals("%") ? 10 : 0.5);
+        slider.setBlockIncrement(unit.equals("%") ? 1 : 0.05);
+        slider.setPrefWidth(360);
+        return slider;
+    }
+
+    private void addLibraryRefreshRow() {
+        HBox row = new HBox(12);
         row.setAlignment(Pos.CENTER_LEFT);
-        Label left = new Label(label);
-        left.setStyle("-fx-text-fill: #8995ad; -fx-font-size: 9px; -fx-font-weight: bold;");
+        libraryStatus = new Label(libraryScanRunning ? "Oyun kütüphaneleri taranıyor..." : " ");
+        libraryStatus.getStyleClass().add("muted-text");
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        Label right = new Label(keys);
-        right.setStyle("-fx-text-fill: #e6ebf5; -fx-font-size: 9px;");
-        row.getChildren().addAll(left, spacer, right);
+        libraryRefresh = primaryButton("Kütüphaneyi tara");
+        libraryRefresh.setDisable(libraryScanRunning);
+        libraryRefresh.setOnAction(event -> refreshLibrary());
+        row.getChildren().addAll(libraryStatus, spacer, libraryRefresh);
+        pageBody.getChildren().add(row);
+    }
+
+    private void refreshLibrary() {
+        if (libraryScanRunning) return;
+        libraryScanRunning = true;
+        if (libraryStatus != null) libraryStatus.setText("Oyun kütüphaneleri taranıyor...");
+        if (libraryRefresh != null) libraryRefresh.setDisable(true);
+        background.execute(() -> {
+            try {
+                List<InstalledGame> result = gameLibrary.scan(preferences.onlineMetadata);
+                Platform.runLater(() -> {
+                    installedGames = result;
+                    libraryScanRunning = false;
+                    if (activePage.equals("Genel Bakış")) showOverview();
+                    else if (activePage.equals("PlayStation")) showGames(InstalledGame.ConsoleCategory.PLAYSTATION, null);
+                    else if (activePage.equals("Xbox")) showGames(InstalledGame.ConsoleCategory.XBOX, null);
+                    else if (activePage.equals("Steam")) showGames(null, "Steam");
+                    else if (activePage.equals("Epic Games")) showGames(null, "Epic Games");
+                });
+            } catch (IOException | RuntimeException exception) {
+                System.err.println("Oyun kütüphanesi taranamadı: " + exception.getMessage());
+                Platform.runLater(() -> {
+                    libraryScanRunning = false;
+                    if (libraryStatus != null) libraryStatus.setText("Kütüphane taraması başarısız oldu.");
+                    if (libraryRefresh != null) libraryRefresh.setDisable(false);
+                    showError("Oyun kütüphanesi taranamadı", exception.getMessage());
+                });
+            }
+        });
+    }
+
+    private long countGames(InstalledGame.ConsoleCategory category) {
+        return installedGames.stream().filter(game -> game.category() == category).count();
+    }
+
+    private long countStoreGames(String store) {
+        return installedGames.stream().filter(game -> game.store().equals(store)).count();
+    }
+
+    private VBox gameList(List<InstalledGame> games) {
+        VBox list = card("KURULU OYUNLAR · " + games.size());
+        if (games.isEmpty()) {
+            Label empty = new Label(libraryScanRunning
+                    ? "Oyunlar aranıyor..." : "Bu kategoride kurulu oyun bulunamadı.");
+            empty.getStyleClass().add("muted-text");
+            list.getChildren().add(empty);
+        } else {
+            for (InstalledGame game : games) {
+                String category = switch (game.category()) {
+                    case PLAYSTATION -> "PlayStation";
+                    case XBOX -> "Xbox";
+                    case OTHER -> "Diğer";
+                };
+                list.getChildren().add(listRow(game.title(),
+                        game.store() + "  ·  " + category
+                                + (game.publisher().isBlank() ? "" : "  ·  " + game.publisher()),
+                        "muted-text"));
+            }
+        }
+        return list;
+    }
+
+    private HBox listRow(String title, String detail, String detailStyle) {
+        HBox row = new HBox(12);
+        row.setAlignment(Pos.CENTER_LEFT);
+        VBox labels = new VBox(3);
+        Label titleLabel = new Label(title);
+        titleLabel.getStyleClass().add("row-title");
+        Label detailLabel = new Label(detail);
+        detailLabel.getStyleClass().add(detailStyle);
+        labels.getChildren().addAll(titleLabel, detailLabel);
+        row.getChildren().add(labels);
         return row;
     }
 
-    private void updateProfileMappings() {
-        mappingRows.getChildren().setAll(
-                mappingRow("SOL ÇUBUK", mappedKeys(activeProfile.leftStick, "up", "left", "down", "right")),
-                mappingRow("A / B / X / Y", mappedKeys(activeProfile.buttons, "A", "B", "X", "Y")),
-                mappingRow("LB / RB", mappedKeys(activeProfile.buttons, "LB", "RB")),
-                mappingRow("D-PAD", mappedKeys(activeProfile.buttons, "DPadUp", "DPadDown", "DPadLeft", "DPadRight")),
-                mappingRow("START / BACK", mappedKeys(activeProfile.buttons, "Start", "Back"))
-        );
+    private VBox card(String title) {
+        VBox card = new VBox(12);
+        card.getStyleClass().add("card");
+        Label heading = new Label(title);
+        heading.getStyleClass().add("card-heading");
+        card.getChildren().add(heading);
+        return card;
     }
 
-    private String mappedKeys(Map<String, String> mappings, String... names) {
-        return java.util.Arrays.stream(names)
-                .map(name -> mappings.getOrDefault(name, "—"))
-                .map(key -> key.toUpperCase(Locale.ROOT))
-                .collect(java.util.stream.Collectors.joining("  /  "));
+    private Label sectionHeading(String text) {
+        Label heading = new Label(text);
+        heading.getStyleClass().add("section-heading");
+        return heading;
     }
 
-    private void startTimers() {
+    private Button primaryButton(String text) {
+        Button button = new Button(text);
+        button.getStyleClass().add("primary-button");
+        return button;
+    }
+
+    private void startControllerPolling() {
+        gamepads.start();
         controllerTimer = new Timeline(new KeyFrame(Duration.millis(20), event -> pollController()));
         controllerTimer.setCycleCount(Timeline.INDEFINITE);
         controllerTimer.play();
-
-        platformScanner = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "joy-platform-scanner");
-            thread.setDaemon(true);
-            return thread;
-        });
-        platformScanner.scheduleWithFixedDelay(this::pollPlatforms, 0, 2, TimeUnit.SECONDS);
-    }
-
-    private void stopTimers() {
-        if (controllerTimer != null) controllerTimer.stop();
-        if (platformScanner != null) platformScanner.shutdownNow();
-        try {
-            updatePressedKeys(Set.of());
-        } catch (IllegalStateException exception) {
-            showKeyboardError(exception);
-        }
     }
 
     private void pollController() {
-        XInputController.State state = controller.read();
-        if (state == null) {
-            String error = controller.unavailableReason();
-            updateControllerStatus(error == null ? "Kol bekleniyor" : error, error != null);
+        GamepadService.ConnectedController connected = gamepads.readFirstConnected();
+        if (connected == null) {
+            connectedControllerName = null;
             try {
                 updatePressedKeys(Set.of());
             } catch (IllegalStateException exception) {
-                showKeyboardError(exception);
+                controllerTimer.stop();
+                showError("Klavye girdisi gönderilemedi", exception.getMessage());
             }
+            String status = gamepads.error() == null ? "Kol bekleniyor" : gamepads.error();
+            controllerStatus.setText(status);
+            if (overviewControllerStatus != null) overviewControllerStatus.setText(status);
             return;
         }
 
-        int buttons = Short.toUnsignedInt(state.gamepad.buttons);
-        Set<String> desiredKeys = InputMapper.pressedKeys(
-                activeProfile, buttons, state.gamepad.thumbLX, state.gamepad.thumbLY);
-        try {
-            updatePressedKeys(desiredKeys);
-            updateControllerStatus("Kol bağlandı", false);
-        } catch (IllegalStateException exception) {
-            showKeyboardError(exception);
+        connectedControllerName = connected.state().controllerName();
+        connectedFamily = connected.family();
+        if (!connectedFamily.equals(selectedFamily) && activePage.equals("Kol Ayarları")) {
+            selectedFamily = connectedFamily;
+            if (familySelector != null) familySelector.setValue(selectedFamily);
         }
+        Profile.ControllerSettings settings = activeProfile.controllers.computeIfAbsent(
+                connectedFamily, ignored -> Profile.defaultControllerSettings());
+        Set<String> keys = InputMapper.pressedKeys(connected.state(), settings);
+        try {
+            updatePressedKeys(keys);
+        } catch (IllegalStateException exception) {
+            controllerTimer.stop();
+            showError("Klavye girdisi gönderilemedi", exception.getMessage());
+        }
+        String status = connectedControllerName + " · " + connectedFamily;
+        controllerStatus.setText(status);
+        if (overviewControllerStatus != null) overviewControllerStatus.setText(status);
     }
 
-    private void updatePressedKeys(Set<String> desiredKeys) {
-        Set<String> toRelease = new HashSet<>(pressedKeys);
-        toRelease.removeAll(desiredKeys);
-        for (String key : toRelease) {
-            controller.setKeyDown(key, false);
+    private void updatePressedKeys(Set<String> desired) {
+        Set<String> release = new HashSet<>(pressedKeys);
+        release.removeAll(desired);
+        for (String key : release) {
+            keyboard.setKeyDown(key, false);
             pressedKeys.remove(key);
         }
-
-        Set<String> toPress = new HashSet<>(desiredKeys);
-        toPress.removeAll(pressedKeys);
-        for (String key : toPress) {
-            controller.setKeyDown(key, true);
+        Set<String> press = new HashSet<>(desired);
+        press.removeAll(pressedKeys);
+        for (String key : press) {
+            keyboard.setKeyDown(key, true);
             pressedKeys.add(key);
         }
     }
 
-    private void updateControllerStatus(String text, boolean error) {
-        String color = error ? "#ff7878" : text.equals("Kol bağlandı") ? "#54d69a" : "#c1cadb";
-        controllerStatus.setText(text);
-        controllerStatus.setStyle("-fx-text-fill: " + color + "; -fx-font-size: 9px;");
-        overviewControllerStatus.setText("●  " + text);
-        overviewControllerStatus.setStyle("-fx-background-color: #172137; -fx-text-fill: " + color
-                + "; -fx-padding: 10 14; -fx-font-size: 9px;");
+    private void applyTheme() {
+        boolean light = switch (preferences.theme) {
+            case LIGHT -> true;
+            case DARK -> false;
+            case SYSTEM -> ThemeModeDetector.systemUsesLightTheme();
+        };
+        root.getStyleClass().removeAll("theme-light", "theme-dark");
+        root.getStyleClass().add(light ? "theme-light" : "theme-dark");
     }
 
-    private void showKeyboardError(IllegalStateException exception) {
-        if (keyboardErrorShown) return;
-        keyboardErrorShown = true;
-        System.err.println(exception.getMessage());
-        updateControllerStatus("Klavye girdisi gönderilemedi", true);
-        if (controllerTimer != null) controllerTimer.stop();
-        Alert alert = new Alert(Alert.AlertType.ERROR);
-        alert.setTitle("JOY Controller");
-        alert.setHeaderText("Klavye girdisi gönderilemedi");
-        alert.setContentText(exception.getMessage());
-        alert.show();
-    }
-
-    private void pollPlatforms() {
+    private boolean savePreferences() {
         try {
-            Set<String> names = PlatformDetector.processNames();
-            Map<String, Boolean> launchers = PlatformDetector.launcherStatus(names);
-            String emulator = PlatformDetector.runningEmulator(names);
-            Platform.runLater(() -> {
-                updateStatus(steamStatus, launchers.get("Steam"));
-                updateStatus(epicStatus, launchers.get("Epic Games"));
-                updateStatus(emulatorStatus, emulator != null);
-            });
-        } catch (SecurityException exception) {
-            System.err.println("Çalışan süreçler listelenemedi: " + exception.getMessage());
-            Platform.runLater(() -> {
-                setErrorStatus(steamStatus);
-                setErrorStatus(epicStatus);
-                setErrorStatus(emulatorStatus);
-            });
+            SettingsStore.save(preferences);
+            return true;
+        } catch (IllegalStateException exception) {
+            showError("Ayarlar kaydedilemedi", exception.getMessage());
+            return false;
         }
     }
 
-    private void setErrorStatus(Label label) {
-        label.setText("●  ERİŞİM HATASI");
-        label.setStyle("-fx-text-fill: #ff7878; -fx-font-size: 8px; -fx-font-weight: bold;");
+    private void shutdown() {
+        if (controllerTimer != null) controllerTimer.stop();
+        background.shutdownNow();
+        try {
+            updatePressedKeys(Set.of());
+        } catch (IllegalStateException exception) {
+            System.err.println("Tuşlar bırakılırken hata oluştu: " + exception.getMessage());
+        }
+        try {
+            gamepads.close();
+        } catch (RuntimeException | LinkageError exception) {
+            System.err.println("Kontrolcü hizmeti kapatılamadı: " + exception.getMessage());
+        }
     }
 
-    private void updateStatus(Label label, boolean active) {
-        label.setText("●  " + (active ? "AÇIK" : "BEKLENİYOR"));
-        label.setStyle("-fx-text-fill: " + (active ? "#54d69a" : "#8491aa") +
-                "; -fx-font-size: 8px; -fx-font-weight: bold;");
+    private void showError(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("JOY Controller");
+        alert.setHeaderText(title);
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+
+    private void showInfo(String title, String message) {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("JOY Controller");
+        alert.setHeaderText(title);
+        alert.setContentText(message);
+        alert.showAndWait();
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     public static void main(String[] args) {

@@ -44,7 +44,7 @@ if (-not $jpackage) {
     $jpackage = Join-Path (Split-Path $javac.Source) "jpackage.exe"
 }
 if (-not (Test-Path $jpackage)) {
-    throw "jpackage was not found. Install a full Java 21 JDK."
+    throw "jpackage was not found. Install a full Java 25 JDK."
 }
 
 & $jpackage `
@@ -60,6 +60,9 @@ if (-not (Test-Path $jpackage)) {
 if ($LASTEXITCODE -ne 0) {
     throw "jpackage failed with exit code $LASTEXITCODE."
 }
+
+$launcher = Get-Item "target\JOYController\JOYController.exe"
+$launcher.IsReadOnly = $false
 
 Start-Sleep -Seconds 2
 Compress-Archive `
