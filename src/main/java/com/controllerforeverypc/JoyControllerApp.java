@@ -21,6 +21,8 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 
@@ -36,7 +38,7 @@ import java.util.concurrent.Executors;
 
 public class JoyControllerApp extends Application {
     private static final List<String> NAVIGATION = List.of(
-            "Genel Bakış", "PlayStation", "Xbox", "Eski Emülatör", "Steam", "Epic Games",
+            "Genel Bakış", "PlayStation", "Xbox", "Eski Emülatör", "Steam", "Epic Games", "Yerel Oyunlar",
             "Kol Ayarları", "Ayarlar"
     );
     private static final List<String> BUTTON_KEYS = List.of(
@@ -184,6 +186,7 @@ public class JoyControllerApp extends Application {
             case "Xbox" -> "Xbox ve Microsoft yayıncılarına göre bulunan kurulu oyunlar.";
             case "Eski Emülatör" -> "Bilgisayarda algılanan retro oyun emülatörleri.";
             case "Steam", "Epic Games" -> page + " kütüphanesindeki kurulu oyunlar ve sınıfları.";
+            case "Yerel Oyunlar" -> "Bilgisayardaki oyun klasörlerinden bulunan veya sizin eklediğiniz oyunlar.";
             case "Kol Ayarları" -> "Xbox ve PlayStation kolları için ayrı tuş ve analog profilleri.";
             case "Ayarlar" -> "Görünüm ve oyun kütüphanesi tercihleri.";
             default -> "Oyun kütüphanelerin ve bağlı kontrolcün tek yerde.";
@@ -199,6 +202,7 @@ public class JoyControllerApp extends Application {
             case "Xbox" -> showGames(InstalledGame.ConsoleCategory.XBOX, null);
             case "Steam" -> showGames(null, "Steam");
             case "Epic Games" -> showGames(null, "Epic Games");
+            case "Yerel Oyunlar" -> showGames(null, "Yerel");
             case "Eski Emülatör" -> showEmulators();
             case "Kol Ayarları" -> showControllerSettings();
             case "Ayarlar" -> showSettings();
@@ -215,7 +219,8 @@ public class JoyControllerApp extends Application {
                 summaryCard("PLAYSTATION", countGames(InstalledGame.ConsoleCategory.PLAYSTATION), "#7198ff"),
                 summaryCard("XBOX", countGames(InstalledGame.ConsoleCategory.XBOX), "#54d69a"),
                 summaryCard("STEAM", countStoreGames("Steam"), "#8bb8ff"),
-                summaryCard("EPIC GAMES", countStoreGames("Epic Games"), "#c5a5ff")
+                summaryCard("EPIC GAMES", countStoreGames("Epic Games"), "#c5a5ff"),
+                summaryCard("YEREL", countStoreGames("Yerel"), "#f0b86a")
         );
         categories.getChildren().forEach(node -> HBox.setHgrow(node, Priority.ALWAYS));
         pageBody.getChildren().add(categories);
@@ -248,6 +253,13 @@ public class JoyControllerApp extends Application {
 
     private void showGames(InstalledGame.ConsoleCategory category, String store) {
         addLibraryRefreshRow();
+        if ("Yerel".equals(store)) {
+            Label description = new Label(
+                    "Yaygın oyun klasörleri otomatik taranır. Bulunmayan oyunları .exe dosyasıyla veya klasör ekleyerek ekleyin.");
+            description.getStyleClass().add("muted-text");
+            description.setWrapText(true);
+            pageBody.getChildren().addAll(description, manualGameFolders());
+        }
         List<InstalledGame> filtered = installedGames.stream()
                 .filter(game -> category == null || game.category() == category)
                 .filter(game -> store == null || game.store().equals(store))
@@ -472,8 +484,66 @@ public class JoyControllerApp extends Application {
         libraryRefresh = primaryButton("Kütüphaneyi tara");
         libraryRefresh.setDisable(libraryScanRunning);
         libraryRefresh.setOnAction(event -> refreshLibrary());
-        row.getChildren().addAll(libraryStatus, spacer, libraryRefresh);
+        Button addGame = new Button("Oyun seç (.exe)");
+        addGame.setDisable(libraryScanRunning);
+        addGame.setOnAction(event -> addGameExecutable());
+        Button addFolder = new Button("Klasör ekle");
+        addFolder.setDisable(libraryScanRunning);
+        addFolder.setOnAction(event -> addGameFolder());
+        row.getChildren().addAll(libraryStatus, spacer, addGame, addFolder, libraryRefresh);
         pageBody.getChildren().add(row);
+    }
+
+    private void addGameExecutable() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Oyun çalıştırılabilir dosyasını seç");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Windows oyunları (*.exe)", "*.exe"));
+        java.io.File selected = chooser.showOpenDialog(pageBody.getScene().getWindow());
+        if (selected == null) return;
+
+        String executable = selected.toPath().toAbsolutePath().normalize().toString();
+        if (!executable.toLowerCase(Locale.ROOT).endsWith(".exe")) {
+            showError("Oyun eklenemedi", "Lütfen bir .exe dosyası seçin.");
+            return;
+        }
+        if (preferences.manualGameExecutables.stream().anyMatch(path -> path.equalsIgnoreCase(executable))) {
+            showInfo("Oyun zaten eklendi", selected.getName() + " yerel oyun listesinde zaten bulunuyor.");
+            return;
+        }
+
+        preferences.manualGameExecutables.add(executable);
+        if (savePreferences()) {
+            navigate("Yerel Oyunlar");
+            refreshLibrary();
+        } else {
+            preferences.manualGameExecutables.remove(executable);
+        }
+    }
+
+    private void addGameFolder() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Oyunların bulunduğu klasörü seç");
+        java.io.File selected = chooser.showDialog(pageBody.getScene().getWindow());
+        if (selected == null) return;
+
+        java.nio.file.Path selectedFolder = selected.toPath().toAbsolutePath().normalize();
+        if (GameLibraryScanner.isFilesystemRoot(selectedFolder)) {
+            showError("Klasör eklenemedi", "Sürücünün tamamı yerine oyunların bulunduğu klasörü seçin.");
+            return;
+        }
+        String folder = selectedFolder.toString();
+        if (preferences.manualGameFolders.stream().anyMatch(path -> path.equalsIgnoreCase(folder))) {
+            showInfo("Klasör zaten eklendi", selected.getName() + " zaten taranıyor.");
+            return;
+        }
+
+        preferences.manualGameFolders.add(folder);
+        if (savePreferences()) {
+            navigate("Yerel Oyunlar");
+            refreshLibrary();
+        } else {
+            preferences.manualGameFolders.remove(folder);
+        }
     }
 
     private void refreshLibrary() {
@@ -481,9 +551,12 @@ public class JoyControllerApp extends Application {
         libraryScanRunning = true;
         if (libraryStatus != null) libraryStatus.setText("Oyun kütüphaneleri taranıyor...");
         if (libraryRefresh != null) libraryRefresh.setDisable(true);
+        List<String> manualExecutables = List.copyOf(preferences.manualGameExecutables);
+        List<String> manualFolders = List.copyOf(preferences.manualGameFolders);
+        boolean onlineMetadata = preferences.onlineMetadata;
         background.execute(() -> {
             try {
-                List<InstalledGame> result = gameLibrary.scan(preferences.onlineMetadata);
+                List<InstalledGame> result = gameLibrary.scan(onlineMetadata, manualExecutables, manualFolders);
                 Platform.runLater(() -> {
                     installedGames = result;
                     libraryScanRunning = false;
@@ -492,6 +565,7 @@ public class JoyControllerApp extends Application {
                     else if (activePage.equals("Xbox")) showGames(InstalledGame.ConsoleCategory.XBOX, null);
                     else if (activePage.equals("Steam")) showGames(null, "Steam");
                     else if (activePage.equals("Epic Games")) showGames(null, "Epic Games");
+                    else if (activePage.equals("Yerel Oyunlar")) showGames(null, "Yerel");
                 });
             } catch (IOException | RuntimeException exception) {
                 System.err.println("Oyun kütüphanesi taranamadı: " + exception.getMessage());
@@ -527,13 +601,66 @@ public class JoyControllerApp extends Application {
                     case XBOX -> "Xbox";
                     case OTHER -> "Diğer";
                 };
-                list.getChildren().add(listRow(game.title(),
+                HBox row = listRow(game.title(),
                         game.store() + "  ·  " + category
                                 + (game.publisher().isBlank() ? "" : "  ·  " + game.publisher()),
-                        "muted-text"));
+                        "muted-text");
+                if (game.store().equals("Yerel") && isManuallyAdded(game.storeId())) {
+                    Button remove = new Button("Kaldır");
+                    remove.setOnAction(event -> removeManualGame(game.storeId()));
+                    row.getChildren().add(remove);
+                }
+                list.getChildren().add(row);
             }
         }
         return list;
+    }
+
+    private VBox manualGameFolders() {
+        VBox list = card("EKLENEN OYUN KLASÖRLERİ");
+        if (preferences.manualGameFolders.isEmpty()) {
+            Label empty = new Label("İsterseniz oyun klasörlerini buradan ekleyebilirsiniz.");
+            empty.getStyleClass().add("muted-text");
+            list.getChildren().add(empty);
+            return list;
+        }
+        for (String folder : preferences.manualGameFolders) {
+            HBox row = new HBox(12);
+            row.setAlignment(Pos.CENTER_LEFT);
+            Label path = new Label(folder);
+            path.getStyleClass().add("muted-text");
+            path.setWrapText(true);
+            HBox.setHgrow(path, Priority.ALWAYS);
+            Button remove = new Button("Klasörü kaldır");
+            remove.setOnAction(event -> removeManualFolder(folder));
+            row.getChildren().addAll(path, remove);
+            list.getChildren().add(row);
+        }
+        return list;
+    }
+
+    private void removeManualFolder(String folder) {
+        List<String> previous = new java.util.ArrayList<>(preferences.manualGameFolders);
+        preferences.manualGameFolders.removeIf(path -> path.equalsIgnoreCase(folder));
+        if (!savePreferences()) {
+            preferences.manualGameFolders = previous;
+            return;
+        }
+        refreshLibrary();
+    }
+
+    private boolean isManuallyAdded(String executable) {
+        return preferences.manualGameExecutables.stream().anyMatch(path -> path.equalsIgnoreCase(executable));
+    }
+
+    private void removeManualGame(String executable) {
+        List<String> previous = new java.util.ArrayList<>(preferences.manualGameExecutables);
+        preferences.manualGameExecutables.removeIf(path -> path.equalsIgnoreCase(executable));
+        if (!savePreferences()) {
+            preferences.manualGameExecutables = previous;
+            return;
+        }
+        refreshLibrary();
     }
 
     private HBox listRow(String title, String detail, String detailStyle) {

@@ -7,6 +7,7 @@ import com.google.gson.JsonParseException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 
 public class SettingsStore {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -24,6 +25,12 @@ public class SettingsStore {
             AppPreferences preferences = GSON.fromJson(reader, AppPreferences.class);
             if (preferences == null || preferences.theme == null) {
                 throw new IllegalStateException("Uygulama ayarları geçersiz: " + path);
+            }
+            if (preferences.manualGameExecutables == null) {
+                preferences.manualGameExecutables = new ArrayList<>();
+            }
+            if (preferences.manualGameFolders == null) {
+                preferences.manualGameFolders = new ArrayList<>();
             }
             return preferences;
         } catch (IOException | JsonParseException exception) {

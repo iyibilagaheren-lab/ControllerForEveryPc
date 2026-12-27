@@ -12,6 +12,7 @@ JOY Controller, Windows'ta Xbox ve PlayStation oyun kollarını klavye tuşları
 - Sol ve sağ analog için ayrı yön tuşları, ölü bölge ve hassasiyet ayarları
 - Sistem, açık ve koyu tema seçenekleri
 - Steam ve Epic Games'te kurulu oyunları tarama; PlayStation ve Xbox yayıncılarını sınıflandırma
+- Yaygın yerel oyun klasörlerini tarama; bulunmayan oyunları `.exe` dosyası veya klasör seçerek ekleme
 - İsteğe bağlı çevrimiçi mağaza metadata sorgusu
 - Çalışan RetroArch, Dolphin, PCSX2, RPCS3, Cemu ve Yuzu/Lemonade süreçlerini algılama
 - Birden fazla kontrol profili ve profil başına ayar kaydı
@@ -36,6 +37,7 @@ mvn clean verify
 ### Windows paketi oluşturma
 
 JavaFX ve Java runtime içeren paket ile ZIP arşivi `target` klasöründe oluşturulur:
+
 Windows runtime'ı, mağaza metadata sorguları için gereken `java.net.http` modülünü de içerir.
 
 ```powershell
@@ -58,6 +60,7 @@ PlayStation ayar ekranında yüz tuşları Cross, Circle, Square ve Triangle ola
 ### Ayarlar ve gizlilik
 
 Profiller ve tercihler `%APPDATA%\JOY Controller` altında saklanır. Çevrimiçi metadata sorgusu Ayarlar'dan kapatılabilir. Açık olduğunda Steam oyunlarının kimlikleri, Epic oyunlarının adları yayıncı eşleştirmesi için Steam mağaza servisine gönderilebilir; hesap bilgileri gönderilmez.
+Yerel tarama yalnızca bilinen oyun klasörlerini ve sizin seçtiğiniz klasörleri inceler; tüm disk taranmaz. Eklediğiniz `.exe` ve klasör yolları ayarlarda yerel olarak saklanır ve çevrimiçi gönderilmez. Uygulama oyunun korsan/crack olup olmadığını belirlemez.
 
 ### Sınırlamalar
 
@@ -68,7 +71,7 @@ Profiller ve tercihler `%APPDATA%\JOY Controller` altında saklanır. Çevrimiç
 
 ### Sürüm ve lisans
 
-Güncel sürüm: **1.1.1**. Sürüm etiketleri GitHub Actions ile Windows paketini oluşturup GitHub Release'e yükler.
+Güncel sürüm: **1.2.0**. Sürüm etiketleri GitHub Actions ile Windows paketini oluşturup GitHub Release'e yükler.
 
 Bu proje [GNU Genel Kamu Lisansı v3.0](https://www.gnu.org/licenses/gpl-3.0.html) ile lisanslanmıştır. Tam metin için [LICENSE](LICENSE) dosyasına bakın.
 
@@ -82,6 +85,7 @@ JOY Controller is a Windows desktop application that maps Xbox and PlayStation c
 - Independent direction mappings, dead zones, and sensitivity for both sticks
 - System, light, and dark themes
 - Scans installed Steam and Epic Games titles and classifies PlayStation and Xbox publishers
+- Scans common local game folders and lets users add an executable or a game folder
 - Optional online store metadata lookup
 - Detects running RetroArch, Dolphin, PCSX2, RPCS3, Cemu, and Yuzu/Lemonade processes
 - Multiple controller profiles with per-profile settings
@@ -106,6 +110,7 @@ mvn clean verify
 ### Build the Windows package
 
 The app image and ZIP archive, including JavaFX and a Java runtime, are written under `target`:
+
 The Windows runtime also includes the `java.net.http` module required for store metadata lookups.
 
 ```powershell
@@ -128,16 +133,18 @@ The PlayStation settings page labels the face buttons Cross, Circle, Square, and
 ### Settings and privacy
 
 Profiles and preferences are stored under `%APPDATA%\JOY Controller`. Online metadata lookup can be disabled in Settings. When enabled, Steam app IDs and Epic game titles may be sent to the Steam store service to resolve publisher information; account credentials are never sent.
+Local scanning checks common game folders and folders you choose; it does not scan every drive. Manually selected executable and folder paths are stored locally and are not uploaded. The app does not determine whether a game is cracked.
 
 ### Limitations
 
 - The app sends keyboard input to the active window; it does not create a virtual gamepad. The game must accept keyboard input.
+- Local discovery scans common game folders; use **Local Games** to choose an executable or add a folder when a game is not found. It does not scan every drive or determine whether a game is cracked.
 - Publishers that cannot be identified locally remain **Other** when online lookup is disabled.
 - The emulator page does not scan ROM files; it detects running emulator processes only.
 - The app does not launch games or modify store settings.
 
 ### Release and license
 
-Current release: **1.1.1**. Pushing a version tag runs the GitHub Actions workflow, builds the Windows package, and uploads it to a GitHub Release.
+Current release: **1.2.0**. Pushing a version tag runs the GitHub Actions workflow, builds the Windows package, and uploads it to a GitHub Release.
 
 This project is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html). See [LICENSE](LICENSE) for the full text.
