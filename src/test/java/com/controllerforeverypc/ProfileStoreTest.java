@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -99,6 +100,17 @@ class ProfileStoreTest {
 
         assertThrows(IllegalStateException.class, () -> ProfileStore.read(file));
         assertEquals(invalidJson, Files.readString(file));
+    }
+
+    @Test
+    void legacySettingsInitializeManualGameLists() {
+        AppPreferences preferences = new Gson().fromJson(
+                "{\"theme\":\"SYSTEM\",\"onlineMetadata\":true}", AppPreferences.class);
+
+        assertNotNull(preferences.manualGameExecutables);
+        assertNotNull(preferences.manualGameFolders);
+        assertTrue(preferences.manualGameExecutables.isEmpty());
+        assertTrue(preferences.manualGameFolders.isEmpty());
     }
 
     @Test
@@ -203,5 +215,65 @@ class ProfileStoreTest {
                 && game.category() == InstalledGame.ConsoleCategory.PLAYSTATION));
         assertTrue(games.stream().anyMatch(game -> game.store().equals("Epic Games")
                 && game.category() == InstalledGame.ConsoleCategory.XBOX));
+    }
+
+    @Test
+    void localGameFoldersAreScannedWithoutInstallers(@TempDir Path tempDirectory) throws Exception {
+        Path gameFolder = tempDirectory.resolve("Games").resolve("Example Game").resolve("Binaries");
+        Files.createDirectories(gameFolder);
+        Path gameExecutable = Files.writeString(gameFolder.resolve("ExampleGame.exe"), "");
+        Files.writeString(gameFolder.resolve("unins000.exe"), "");
+        Files.writeString(gameFolder.resolve("setup.exe"), "");
+
+        GameLibraryScanner scanner = new GameLibraryScanner(List.of(),
+                tempDirectory.resolve("EpicManifests"), List.of());
+        List<InstalledGame> games = scanner.scan(List.of(), List.of(tempDirectory.resolve("Games")));
+
+        assertEquals(1, games.size());
+        assertEquals("ExampleGame", games.getFirst().title());
+        assertEquals("Yerel", games.getFirst().store());
+        assertEquals(gameExecutable.toAbsolutePath().normalize(), games.getFirst().installLocation());
+    }
+
+    @Test
+    void manuallySelectedExecutableIsIncludedAndDeduplicated(@TempDir Path tempDirectory) throws Exception {
+        Path executable = Files.writeString(tempDirectory.resolve("SelectedGame.exe"), "");
+        GameLibraryScanner scanner = new GameLibraryScanner(List.of(),
+                tempDirectory.resolve("EpicManifests"), List.of());
+
+        List<InstalledGame> games = scanner.scan(List.of(executable, executable,
+                tempDirectory.resolve("missing.exe")), List.of());
+
+        assertEquals(1, games.size());
+        assertEquals(executable.toAbsolutePath().normalize().toString(), games.getFirst().storeId());
+    }
+
+    @Test
+    void driveRootsAreRejectedAsGameFolders(@TempDir Path tempDirectory) {
+        Path driveRoot = Path.of(System.getProperty("user.home")).getRoot();
+
+        assertTrue(GameLibraryScanner.isFilesystemRoot(driveRoot));
+        assertFalse(GameLibraryScanner.isFilesystemRoot(tempDirectory));
+    }
+
+    @Test
+    void localGamesAreNotSentToStoreMetadataLookup(@TempDir Path tempDirectory) throws Exception {
+        Path executable = Files.writeString(tempDirectory.resolve("LocalGame.exe"), "");
+        AtomicInteger metadataLookups = new AtomicInteger();
+        StoreMetadataClient metadataClient = new StoreMetadataClient() {
+            @Override
+            public Classification lookup(InstalledGame game) {
+                metadataLookups.incrementAndGet();
+                return null;
+            }
+        };
+        GameLibraryScanner scanner = new GameLibraryScanner(List.of(),
+                tempDirectory.resolve("EpicManifests"), List.of());
+        GameLibraryService service = new GameLibraryService(scanner, metadataClient);
+
+        List<InstalledGame> games = service.scan(true, List.of(executable.toString()));
+
+        assertEquals(1, games.size());
+        assertEquals(0, metadataLookups.get());
     }
 }
